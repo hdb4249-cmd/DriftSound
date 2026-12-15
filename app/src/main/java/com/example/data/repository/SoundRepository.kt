@@ -1068,8 +1068,10 @@ class SoundRepositoryImpl(
         soundDao.deleteSynthPreset(presetId)
     }
 
-    override suspend fun recordUsageSession(session: UsageSession) = withContext(Dispatchers.IO) {
-        soundDao.insertUsageSession(session)
+    override suspend fun recordUsageSession(session: UsageSession) {
+        withContext(Dispatchers.IO) {
+            soundDao.insertUsageSession(session)
+        }
     }
 
     override fun getUsageSessionsSince(sinceMillis: Long): Flow<List<UsageSession>> =

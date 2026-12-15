@@ -15,7 +15,7 @@ import com.example.data.model.UsageSession
 @Database(
     entities = [SoundEntity::class, CustomMix::class, SynthPreset::class, UsageSession::class],
     version = 3,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun soundDao(): SoundDao

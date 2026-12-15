@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
@@ -30,11 +32,13 @@ data class SynthUiState(
     val volume: Float = 0.75f
 )
 
-private data class ActiveSessionMeta(
+private class ActiveSessionMeta(
     val soundId: String,
     val soundName: String,
     val category: String,
-    val startedAtMillis: Long
+    val startedAtMillis: Long,
+    val writeMutex: Mutex = Mutex(),
+    @Volatile var persistedRowId: Int = 0
 )
 
 /**
@@ -47,6 +51,7 @@ class PlaybackSessionManager private constructor(appContext: Context) {
         private const val SYNTH_SESSION_ID = "dsp_realtime_synth"
         private const val MIN_LOGGED_SESSION_SECONDS = 2L
         private const val SYNTH_NOTIFY_DEBOUNCE_MS = 350L
+        private const val SESSION_CHECKPOINT_INTERVAL_MS = 10L * 60L * 1000L
 
         @Volatile
         private var instance: PlaybackSessionManager? = null
@@ -84,6 +89,7 @@ class PlaybackSessionManager private constructor(appContext: Context) {
 
     private val activeSessionStarts = mutableMapOf<String, ActiveSessionMeta>()
     private var synthNotificationDebounceJob: Job? = null
+    private var sessionCheckpointJob: Job? = null
 
     @Volatile
     private var pendingTimerCompletion = false
@@ -145,6 +151,7 @@ class PlaybackSessionManager private constructor(appContext: Context) {
                         )
                     }
                 }
+                syncSessionCheckpointLoop()
             }
         }
 
@@ -152,6 +159,24 @@ class PlaybackSessionManager private constructor(appContext: Context) {
             playerEngine.masterFadeMultiplier.collect { mult ->
                 if (synthCreated) {
                     noiseSynthesizer.masterFadeMultiplier = mult
+                }
+            }
+        }
+    }
+
+    private fun syncSessionCheckpointLoop() {
+        if (activeSessionStarts.isEmpty()) {
+            sessionCheckpointJob?.cancel()
+            sessionCheckpointJob = null
+            return
+        }
+        if (sessionCheckpointJob?.isActive == true) return
+        sessionCheckpointJob = playbackScope.launch {
+            while (activeSessionStarts.isNotEmpty()) {
+                delay(SESSION_CHECKPOINT_INTERVAL_MS)
+                val now = System.currentTimeMillis()
+                activeSessionStarts.values.toList().forEach { meta ->
+                    persistUsageSession(meta, now, completedWithTimer = false)
                 }
             }
         }
@@ -166,17 +191,24 @@ class PlaybackSessionManager private constructor(appContext: Context) {
         if (durationSec < MIN_LOGGED_SESSION_SECONDS) return
         ioScope.launch {
             withContext(NonCancellable) {
-                runCatching {
-                    soundDao.insertUsageSession(
-                        UsageSession(
-                            soundId = meta.soundId,
-                            soundName = meta.soundName,
-                            category = meta.category,
-                            startedAtMillis = meta.startedAtMillis,
-                            durationSeconds = durationSec,
-                            completedWithTimer = completedWithTimer
+                meta.writeMutex.withLock {
+                    runCatching {
+                        val existingId = meta.persistedRowId
+                        val rowId = soundDao.insertUsageSession(
+                            UsageSession(
+                                id = existingId,
+                                soundId = meta.soundId,
+                                soundName = meta.soundName,
+                                category = meta.category,
+                                startedAtMillis = meta.startedAtMillis,
+                                durationSeconds = durationSec,
+                                completedWithTimer = completedWithTimer
+                            )
                         )
-                    )
+                        if (existingId == 0 && rowId > 0L) {
+                            meta.persistedRowId = rowId.toInt()
+                        }
+                    }
                 }
             }
         }
@@ -196,11 +228,13 @@ class PlaybackSessionManager private constructor(appContext: Context) {
             category = nextCategory,
             startedAtMillis = System.currentTimeMillis()
         )
+        syncSessionCheckpointLoop()
     }
 
     private fun flushSynthSession(completedWithTimer: Boolean) {
         val meta = activeSessionStarts.remove(SYNTH_SESSION_ID) ?: return
         persistUsageSession(meta, System.currentTimeMillis(), completedWithTimer)
+        syncSessionCheckpointLoop()
     }
 
     fun toggleSynthPlayback() {
@@ -226,9 +260,12 @@ class PlaybackSessionManager private constructor(appContext: Context) {
     fun setSynthNoiseColor(color: SynthNoiseColor) {
         val updated = _synthState.value.copy(noiseColor = color)
         _synthState.value = updated
-        noiseSynthesizer.noiseColor = color
+        if (synthCreated) {
+            noiseSynthesizer.noiseColor = color
+        }
         if (updated.isPlaying) {
             startOrRotateSynthSession(color)
+            synthNotificationDebounceJob?.cancel()
             playerEngine.setExternalSynthStatus(true, formatSynthSummary(updated))
         }
     }
@@ -239,10 +276,12 @@ class PlaybackSessionManager private constructor(appContext: Context) {
         val adjustedLpf = current.lowPassHz.coerceAtLeast((clampedHpf * 1.25f).coerceAtLeast(200f))
         val updated = current.copy(highPassHz = clampedHpf, lowPassHz = adjustedLpf)
         _synthState.value = updated
-        noiseSynthesizer.highPassHz = clampedHpf
-        noiseSynthesizer.lowPassHz = adjustedLpf
+        if (synthCreated) {
+            noiseSynthesizer.highPassHz = clampedHpf
+            noiseSynthesizer.lowPassHz = adjustedLpf
+        }
         if (updated.isPlaying) {
-            scheduleSynthNotificationUpdate(updated)
+            scheduleSynthNotificationUpdate()
         }
     }
 
@@ -252,10 +291,12 @@ class PlaybackSessionManager private constructor(appContext: Context) {
         val adjustedHpf = current.highPassHz.coerceAtMost((clampedLpf / 1.25f).coerceAtLeast(20f))
         val updated = current.copy(highPassHz = adjustedHpf, lowPassHz = clampedLpf)
         _synthState.value = updated
-        noiseSynthesizer.highPassHz = adjustedHpf
-        noiseSynthesizer.lowPassHz = clampedLpf
+        if (synthCreated) {
+            noiseSynthesizer.highPassHz = adjustedHpf
+            noiseSynthesizer.lowPassHz = clampedLpf
+        }
         if (updated.isPlaying) {
-            scheduleSynthNotificationUpdate(updated)
+            scheduleSynthNotificationUpdate()
         }
     }
 
@@ -270,7 +311,9 @@ class PlaybackSessionManager private constructor(appContext: Context) {
     fun setSynthVolume(volume: Float) {
         val clamped = volume.coerceIn(0f, 1f)
         _synthState.value = _synthState.value.copy(volume = clamped)
-        noiseSynthesizer.volume = clamped
+        if (synthCreated) {
+            noiseSynthesizer.volume = clamped
+        }
     }
 
     fun applySynthFrequencyProfile(
@@ -301,7 +344,7 @@ class PlaybackSessionManager private constructor(appContext: Context) {
         }
     }
 
-    private fun scheduleSynthNotificationUpdate(state: SynthUiState) {
+    private fun scheduleSynthNotificationUpdate() {
         synthNotificationDebounceJob?.cancel()
         synthNotificationDebounceJob = playbackScope.launch {
             delay(SYNTH_NOTIFY_DEBOUNCE_MS)

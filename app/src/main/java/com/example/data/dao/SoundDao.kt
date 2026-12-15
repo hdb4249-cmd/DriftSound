@@ -79,7 +79,7 @@ interface SoundDao {
     suspend fun deleteLegacyShortPreviews()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertUsageSession(session: UsageSession)
+    suspend fun insertUsageSession(session: UsageSession): Long
 
     @Query("SELECT * FROM usage_sessions WHERE startedAtMillis >= :sinceMillis ORDER BY startedAtMillis DESC")
     fun getUsageSessionsSince(sinceMillis: Long): Flow<List<UsageSession>>
