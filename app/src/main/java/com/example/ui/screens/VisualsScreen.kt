@@ -1,0 +1,732 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.BrightnessLow
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.components.AmbientVisualizerCanvas
+import com.example.ui.components.AnimatedSleepGradientBackground
+import com.example.ui.components.CenteredBreathingGuideOverlay
+import com.example.ui.components.CuratedVisualBackdrops
+import com.example.ui.components.SleepTimerDialog
+import com.example.ui.components.VisualScene
+import com.example.ui.theme.OledPureBlack
+import com.example.ui.viewmodel.SoundViewModel
+import java.util.Locale
+
+@Composable
+fun VisualsScreen(
+    viewModel: SoundViewModel,
+    modifier: Modifier = Modifier
+) {
+    val activeMix by viewModel.activeMix.collectAsStateWithLifecycle()
+    val synthState by viewModel.synthState.collectAsStateWithLifecycle()
+    val selectedScene by viewModel.selectedVisualScene.collectAsStateWithLifecycle()
+    val visualIntensity by viewModel.visualIntensity.collectAsStateWithLifecycle()
+    val breathingGuideEnabled by viewModel.breathingGuideEnabled.collectAsStateWithLifecycle()
+    val showPhotoBackdrop by viewModel.showPhotoBackdrop.collectAsStateWithLifecycle()
+    val appearance by viewModel.appearanceSettings.collectAsStateWithLifecycle()
+    val backdrops by viewModel.curatedBackdrops.collectAsStateWithLifecycle()
+    val backdropIndex by viewModel.currentBackdropIndex.collectAsStateWithLifecycle()
+    val timerSecondsLeft by viewModel.timerRemainingSeconds.collectAsStateWithLifecycle()
+
+    var showTimerDialog by remember { mutableStateOf(false) }
+    var isTuningExpanded by remember { mutableStateOf(false) }
+
+    val currentBackdrop = backdrops.getOrNull(backdropIndex) ?: CuratedVisualBackdrops.AURORA_LAKE
+    val canCyclePhotos = backdrops.size > 1
+    val anyAudioActive = activeMix.isNotEmpty() || synthState.isPlaying
+    val isBreathingActive = breathingGuideEnabled || selectedScene == VisualScene.BREATHING
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(if (appearance.oledPureBlack) OledPureBlack else MaterialTheme.colorScheme.background)
+            .testTag("visuals_screen")
+    ) {
+        // High-resolution scene-matched photography with instant, flicker-free direct crossfade
+        if (showPhotoBackdrop) {
+            Crossfade(
+                targetState = currentBackdrop,
+                animationSpec = tween(durationMillis = 550),
+                label = "curated_backdrop_crossfade"
+            ) { backdrop ->
+                Image(
+                    painter = painterResource(id = backdrop.drawableResId),
+                    contentDescription = backdrop.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = 0.56f),
+                                Color.Black.copy(alpha = 0.24f),
+                                OledPureBlack.copy(alpha = 0.90f)
+                            )
+                        )
+                    )
+            )
+        }
+
+        AnimatedSleepGradientBackground(
+            enabled = appearance.animatedGradientEnabled && !showPhotoBackdrop,
+            oledPureBlack = appearance.oledPureBlack,
+            gradientTheme = appearance.gradientTheme,
+            isAudioActive = anyAudioActive,
+            intensityMultiplier = 0.62f,
+            drawBaseBackground = false,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Subtle atmospheric particle effects (comets, twinkling stars, embers, fireflies, fine rain, breathing orb)
+        AmbientVisualizerCanvas(
+            activeMix = activeMix,
+            scene = selectedScene,
+            intensity = visualIntensity,
+            isSynthPlaying = synthState.isPlaying,
+            showBreathingGuide = breathingGuideEnabled,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Foreground Bedside Studio Controls
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Bedside Visuals",
+                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = when {
+                                isBreathingActive && anyAudioActive ->
+                                    "4-7-8 breathing + ${selectedScene.label}"
+                                isBreathingActive ->
+                                    "Follow the glowing orb to slow your breath"
+                                activeMix.isNotEmpty() ->
+                                    "${activeMix.size} sound${if (activeMix.size > 1) "s" else ""} syncing with ${selectedScene.label}"
+                                synthState.isPlaying ->
+                                    "${synthState.noiseColor.label} Synth syncing with ${selectedScene.label}"
+                                else ->
+                                    "Pick a calming visual, then start Bedside Sleep"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    // Self-explanatory 2-option Background Switcher: Dark Sky vs Scenic Photo
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.62f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            BackgroundModeOption(
+                                label = "Dark",
+                                icon = Icons.Default.DarkMode,
+                                selected = !showPhotoBackdrop,
+                                onClick = { viewModel.setPhotoBackdropEnabled(false) },
+                                testTag = "background_mode_dark"
+                            )
+                            BackgroundModeOption(
+                                label = "Photo",
+                                icon = Icons.Default.PhotoLibrary,
+                                selected = showPhotoBackdrop,
+                                onClick = { viewModel.setPhotoBackdropEnabled(true) },
+                                testTag = "toggle_photo_backdrop_button"
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Scene Selector Chips + 4-7-8 Breathing Overlay Toggle
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = isBreathingActive,
+                        onClick = { viewModel.toggleBreathingGuide() },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Air,
+                                contentDescription = "4-7-8 Breathing Pacer",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "4-7-8 Breath",
+                                fontWeight = if (isBreathingActive) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.88f),
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
+                            selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondary,
+                            containerColor = Color.Black.copy(alpha = 0.56f),
+                            labelColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.90f)
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isBreathingActive,
+                            borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f),
+                            selectedBorderColor = MaterialTheme.colorScheme.secondary
+                        ),
+                        modifier = Modifier.testTag("visual_breathing_toggle")
+                    )
+
+                    VisualScene.entries.forEach { scene ->
+                        val isSelected = scene == selectedScene
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { viewModel.selectVisualScene(scene) },
+                            label = {
+                                Text(
+                                    text = scene.label,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                containerColor = Color.Black.copy(alpha = 0.52f),
+                                labelColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.88f)
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = isSelected,
+                                borderColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                selectedBorderColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.testTag("visual_scene_${scene.name}")
+                        )
+                    }
+                }
+
+                // Photo Caption Bar (shows Next Photo button ONLY in Auto Mix where all 8 stunning photos rotate)
+                AnimatedVisibility(
+                    visible = showPhotoBackdrop,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.Black.copy(alpha = 0.52f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = 12.dp,
+                                    end = if (canCyclePhotos) 6.dp else 12.dp,
+                                    top = if (canCyclePhotos) 5.dp else 8.dp,
+                                    bottom = if (canCyclePhotos) 5.dp else 8.dp
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (canCyclePhotos) {
+                                    "${currentBackdrop.title} • ${backdropIndex + 1}/${backdrops.size}"
+                                } else {
+                                    currentBackdrop.title
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.82f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (canCyclePhotos) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    onClick = { viewModel.cycleVisualBackdrop() },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                                    modifier = Modifier.testTag("cycle_backdrop_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = "Next scenic photo",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = "Next Photo",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Center Stage: Live In-Halo 4-7-8 Breathing Guidance (only shown when Breathing is active)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = isBreathingActive,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    CenteredBreathingGuideOverlay()
+                }
+            }
+
+            // Bottom Bedside Launch Card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(26.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Linked Sleep Timer Banner
+                    AnimatedVisibility(visible = timerSecondsLeft > 0) {
+                        val m = timerSecondsLeft / 60
+                        val s = timerSecondsLeft % 60
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f))
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = String.format(
+                                    Locale.US,
+                                    "Timer %02d:%02d • Audio & Bedside Sleep end together",
+                                    m,
+                                    s
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { viewModel.cancelSleepTimer() },
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("visuals_cancel_timer_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Cancel sleep timer",
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Primary Half-Asleep Action Row: Launch Bedside Sleep + Sleep Timer
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = { viewModel.setSleepModeActive(true) },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier
+                                .weight(1.22f)
+                                .height(52.dp)
+                                .testTag("visuals_sleep_mode_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bedtime,
+                                contentDescription = "Start Bedside Sleep Mode",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Start Bedside Sleep",
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = { showTimerDialog = true },
+                            shape = CircleShape,
+                            border = BorderStroke(
+                                1.dp,
+                                if (timerSecondsLeft > 0) MaterialTheme.colorScheme.tertiary
+                                else MaterialTheme.colorScheme.surfaceVariant
+                            ),
+                            modifier = Modifier
+                                .weight(0.92f)
+                                .height(52.dp)
+                                .testTag("visuals_sleep_timer_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Timer,
+                                contentDescription = "Configure Sleep Timer",
+                                tint = if (timerSecondsLeft > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (timerSecondsLeft > 0) {
+                                    String.format(Locale.US, "%02d:%02d", timerSecondsLeft / 60, timerSecondsLeft % 60)
+                                } else {
+                                    "Timer"
+                                },
+                                color = if (timerSecondsLeft > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    // Compact Tuning Toggle + Quick Stop
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            onClick = { isTuningExpanded = !isTuningExpanded },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                            modifier = Modifier.testTag("visuals_tune_toggle")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Tune,
+                                    contentDescription = "Tune effects and eye-care",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Glow ${(visualIntensity * 100).toInt()}% • Dim ${(appearance.nightBrightness * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = if (isTuningExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                                    contentDescription = if (isTuningExpanded) "Collapse sliders" else "Expand sliders",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        if (anyAudioActive) {
+                            TextButton(
+                                onClick = { viewModel.stopAllPlayback() },
+                                modifier = Modifier.testTag("visuals_stop_audio_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Stop,
+                                    contentDescription = "Stop all sounds",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Stop", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                            }
+                        } else {
+                            Text(
+                                text = selectedScene.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // Expandable Effects Intensity, Brightness & Warm Eye-Care Sliders
+                    AnimatedVisibility(
+                        visible = isTuningExpanded,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = "Visual glow intensity",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Glow",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.width(62.dp)
+                                )
+                                Slider(
+                                    value = visualIntensity,
+                                    onValueChange = { viewModel.setVisualIntensity(it) },
+                                    valueRange = 0.15f..1.0f,
+                                    modifier = Modifier.weight(1f),
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = MaterialTheme.colorScheme.primary,
+                                        activeTrackColor = MaterialTheme.colorScheme.primary
+                                    )
+                                )
+                                Text(
+                                    text = "${(visualIntensity * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.BrightnessLow,
+                                    contentDescription = "Night brightness",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Bright",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.width(62.dp)
+                                )
+                                Slider(
+                                    value = appearance.nightBrightness,
+                                    onValueChange = { viewModel.setNightBrightness(it) },
+                                    valueRange = 0.15f..1.0f,
+                                    modifier = Modifier.weight(1f),
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = MaterialTheme.colorScheme.secondary,
+                                        activeTrackColor = MaterialTheme.colorScheme.secondary
+                                    )
+                                )
+                                Text(
+                                    text = "${(appearance.nightBrightness * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Bedtime,
+                                    contentDescription = "Warm eye-care tint",
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Warm",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.width(62.dp)
+                                )
+                                Slider(
+                                    value = appearance.warmEyeCareTint,
+                                    onValueChange = { viewModel.setWarmEyeCareTint(it) },
+                                    valueRange = 0.0f..0.65f,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("visuals_warm_tint_slider"),
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = MaterialTheme.colorScheme.tertiary,
+                                        activeTrackColor = MaterialTheme.colorScheme.tertiary
+                                    )
+                                )
+                                Text(
+                                    text = "${(appearance.warmEyeCareTint / 0.65f * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTimerDialog) {
+        SleepTimerDialog(
+            currentRemainingSeconds = timerSecondsLeft,
+            onSetTimer = { mins -> viewModel.setSleepTimer(mins) },
+            onCancelTimer = { viewModel.cancelSleepTimer() },
+            onDismiss = { showTimerDialog = false },
+            showSleepModeOption = true,
+            onEnterSleepMode = { viewModel.setSleepModeActive(true) }
+        )
+    }
+}
+
+@Composable
+private fun BackgroundModeOption(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        modifier = Modifier.testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = "$label background",
+                tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f),
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                ),
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f)
+            )
+        }
+    }
+}

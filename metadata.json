@@ -1,0 +1,6 @@
+{
+  "name": "DriftSound",
+  "description": "Looping ambient sleep sounds, DSP white noise synthesizer, multi-sound mixer, and sleep timer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

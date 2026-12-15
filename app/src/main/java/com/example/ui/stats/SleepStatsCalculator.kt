@@ -1,0 +1,124 @@
+package com.example.ui.stats
+
+import com.example.data.model.UsageSession
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+data class DayUsageSummary(
+    val dayStartMillis: Long,
+    val shortLabel: String,
+    val fullDateLabel: String,
+    val totalSeconds: Long,
+    val sessionCount: Int,
+    val topSoundName: String?
+) {
+    val totalMinutesFloat: Float
+        get() = totalSeconds / 60f
+}
+
+data class CategoryUsageSummary(
+    val category: String,
+    val totalSeconds: Long,
+    val fraction: Float
+)
+
+data class WeeklySleepSummary(
+    val days: List<DayUsageSummary>,
+    val categories: List<CategoryUsageSummary>,
+    val totalSeconds: Long,
+    val totalSessions: Int,
+    val timerCompletedCount: Int,
+    val topCategory: String?
+)
+
+object SleepStatsCalculator {
+
+    fun buildWeeklySummary(
+        sessions: List<UsageSession>,
+        referenceNowMillis: Long = System.currentTimeMillis()
+    ): WeeklySleepSummary {
+        val dayStarts = buildLast7DayStarts(referenceNowMillis)
+        val shortFmt = SimpleDateFormat("EEE", Locale.getDefault())
+        val fullFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
+
+        val dayBuckets = dayStarts.mapIndexed { idx, startMs ->
+            val endMs = if (idx < dayStarts.lastIndex) dayStarts[idx + 1] else Long.MAX_VALUE
+            val daySessions = sessions.filter { it.startedAtMillis in startMs until endMs }
+            val totalSec = daySessions.sumOf { it.durationSeconds.coerceAtLeast(0L) }
+            val topSound = daySessions
+                .groupBy { it.soundName }
+                .maxByOrNull { (_, list) -> list.sumOf { it.durationSeconds } }
+                ?.key
+            val date = Date(startMs)
+            DayUsageSummary(
+                dayStartMillis = startMs,
+                shortLabel = shortFmt.format(date),
+                fullDateLabel = fullFmt.format(date),
+                totalSeconds = totalSec,
+                sessionCount = daySessions.size,
+                topSoundName = topSound
+            )
+        }
+
+        val weekStart = dayStarts.firstOrNull() ?: 0L
+        val weekSessions = sessions.filter { it.startedAtMillis >= weekStart }
+        val totalSeconds = weekSessions.sumOf { it.durationSeconds.coerceAtLeast(0L) }
+
+        val categories = if (totalSeconds > 0L) {
+            weekSessions
+                .groupBy { it.category.ifBlank { "Ambient" } }
+                .map { (cat, list) ->
+                    val catSeconds = list.sumOf { it.durationSeconds.coerceAtLeast(0L) }
+                    CategoryUsageSummary(
+                        category = cat,
+                        totalSeconds = catSeconds,
+                        fraction = (catSeconds.toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
+                    )
+                }
+                .sortedByDescending { it.totalSeconds }
+        } else {
+            emptyList()
+        }
+
+        return WeeklySleepSummary(
+            days = dayBuckets,
+            categories = categories,
+            totalSeconds = totalSeconds,
+            totalSessions = weekSessions.size,
+            timerCompletedCount = weekSessions.count { it.completedWithTimer },
+            topCategory = categories.firstOrNull()?.category
+        )
+    }
+
+    fun formatDurationHuman(totalSeconds: Long): String {
+        val safe = totalSeconds.coerceAtLeast(0L)
+        val hours = safe / 3600L
+        val mins = (safe % 3600L) / 60L
+        val secs = safe % 60L
+        return when {
+            hours > 0L -> "${hours}h ${mins}m"
+            mins > 0L -> "${mins}m"
+            else -> "${secs}s"
+        }
+    }
+
+    private fun buildLast7DayStarts(referenceNowMillis: Long): List<Long> {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = referenceNowMillis
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, -6)
+        }
+        return List(7) { idx ->
+            val start = cal.timeInMillis
+            if (idx < 6) {
+                cal.add(Calendar.DAY_OF_YEAR, 1)
+            }
+            start
+        }
+    }
+}

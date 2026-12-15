@@ -1,0 +1,329 @@
+package com.example.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Apartment
+import androidx.compose.material.icons.filled.DirectionsRailway
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Forest
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.NightsStay
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Spa
+import androidx.compose.material.icons.filled.Thunderstorm
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Waves
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.SoundEntity
+
+@Composable
+fun SoundCard(
+    sound: SoundEntity,
+    isPlaying: Boolean,
+    isLoading: Boolean = false,
+    currentVolume: Float,
+    onTogglePlay: () -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onToggleFavorite: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val cardScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.94f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "card_bounce_scale"
+    )
+
+    val badgeScale by animateFloatAsState(
+        targetValue = if (isPlaying) 1.12f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "badge_bounce_scale"
+    )
+
+    Card(
+        onClick = { if (!isLoading) onTogglePlay() },
+        enabled = !isLoading,
+        interactionSource = interactionSource,
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
+            .testTag("sound_card_${sound.id}"),
+        shape = RoundedCornerShape(24.dp),
+        border = if (isPlaying) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+        },
+        colors = CardDefaults.cardColors(
+            containerColor = if (isPlaying) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+            } else {
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+            },
+            disabledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isPlaying) 4.dp else 1.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+        ) {
+            // Top Row: Bouncy Sound Icon on left, Favorite & Play/Pause on right
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .graphicsLayer {
+                            scaleX = badgeScale
+                            scaleY = badgeScale
+                        }
+                        .clip(CircleShape)
+                        .background(
+                            if (isPlaying) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceVariant
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = getIconForName(sound.iconName, sound.category),
+                        contentDescription = sound.displayName,
+                        tint = if (isPlaying) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag("fav_button_${sound.id}")
+                    ) {
+                        Icon(
+                            imageVector = if (sound.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = if (sound.isFavorite) "Remove from favorites" else "Add to favorites",
+                            tint = if (sound.isFavorite) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(4.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isPlaying) MaterialTheme.colorScheme.secondary
+                                else MaterialTheme.colorScheme.primary
+                            )
+                            .clickable(enabled = !isLoading) { onTogglePlay() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause ${sound.displayName}" else "Play ${sound.displayName}",
+                                tint = if (isPlaying) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Title and Category Badge with full card width
+            Text(
+                text = sound.displayName,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.SemiBold
+                ),
+                maxLines = 2,
+                minLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            val qualityBadge = remember(sound.source, sound.license) {
+                formatSoundQualityBadge(sound.source, sound.license)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "${sound.category} • $qualityBadge",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                if (isPlaying) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    MiniWaveformBadge(color = MaterialTheme.colorScheme.primary)
+                }
+            }
+
+            // Inline Volume Slider when active
+            AnimatedVisibility(visible = isPlaying) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = "Volume",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "${(currentVolume * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    Slider(
+                        value = currentVolume,
+                        onValueChange = onVolumeChange,
+                        valueRange = 0.0f..1.0f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("volume_slider_${sound.id}")
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatSoundQualityBadge(source: String, license: String): String {
+    val clean = license.trim()
+    return when {
+        clean.startsWith("Full Track •", ignoreCase = true) ->
+            clean.substringAfter("•").trim().ifEmpty { "Full Track" }
+        clean.startsWith("Field Recording •", ignoreCase = true) ->
+            clean.substringAfter("•").trim().ifEmpty { "Field Audio" }
+        clean.startsWith("24/7 Live", ignoreCase = true) -> "24/7 Live"
+        clean.contains("32s Loop", ignoreCase = true) -> "32s Stereo"
+        source == "generated" -> "32s Stereo"
+        source == "radiobrowser" -> "24/7 Live"
+        source == "archive" || source == "openverse" -> "Full Track"
+        source == "wikimedia" -> "Field Audio"
+        else -> "Soothing"
+    }
+}
+
+private fun getIconForName(iconName: String, category: String): ImageVector {
+    return when {
+        iconName == "spa" -> Icons.Default.Spa
+        category.equals("Instrumental", ignoreCase = true) ||
+            category.equals("Sleep Music", ignoreCase = true) ||
+            iconName == "music_note" -> Icons.Default.MusicNote
+        category.equals("Live Radio", ignoreCase = true) || iconName == "radio" -> Icons.Default.Radio
+        category.equals("Rain", ignoreCase = true) || iconName == "water_drop" -> Icons.Default.WaterDrop
+        category.equals("Ocean", ignoreCase = true) || iconName == "waves" -> Icons.Default.Waves
+        category.equals("Thunder", ignoreCase = true) || iconName == "thunderstorm" -> Icons.Default.Thunderstorm
+        category.equals("Forest", ignoreCase = true) || iconName == "forest" -> Icons.Default.Forest
+        category.equals("Campfire", ignoreCase = true) || iconName == "local_fire_department" -> Icons.Default.LocalFireDepartment
+        category.equals("City Ambience", ignoreCase = true) || iconName == "apartment" -> Icons.Default.Apartment
+        category.equals("Train", ignoreCase = true) || iconName == "directions_railway" -> Icons.Default.DirectionsRailway
+        category.equals("Fan", ignoreCase = true) || iconName == "mode_fan" -> Icons.Default.GraphicEq
+        category.contains("Noise", ignoreCase = true) -> Icons.Default.GraphicEq
+        category.equals("Night Crickets", ignoreCase = true) -> Icons.Default.NightsStay
+        else -> Icons.Default.Equalizer
+    }
+}
