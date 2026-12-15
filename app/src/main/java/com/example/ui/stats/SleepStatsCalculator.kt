@@ -65,18 +65,20 @@ object SleepStatsCalculator {
         val weekStart = dayStarts.firstOrNull() ?: 0L
         val weekSessions = sessions.filter { it.startedAtMillis >= weekStart }
         val totalSeconds = computeMergedDurationSeconds(weekSessions)
-        val rawCategoryTotalSeconds = weekSessions.sumOf { it.durationSeconds.coerceAtLeast(0L) }
 
-        val categories = if (rawCategoryTotalSeconds > 0L) {
-            weekSessions
-                .groupBy { it.category.ifBlank { "Ambient" } }
-                .map { (cat, list) ->
-                    val catSeconds = computeMergedDurationSeconds(list)
-                    val rawCatSeconds = list.sumOf { it.durationSeconds.coerceAtLeast(0L) }
+        val mergedByCategory = weekSessions
+            .groupBy { it.category.ifBlank { "Ambient" } }
+            .map { (cat, list) -> cat to computeMergedDurationSeconds(list) }
+            .filter { it.second > 0L }
+        val totalMergedCategorySeconds = mergedByCategory.sumOf { it.second }
+
+        val categories = if (totalMergedCategorySeconds > 0L) {
+            mergedByCategory
+                .map { (cat, catSeconds) ->
                     CategoryUsageSummary(
                         category = cat,
                         totalSeconds = catSeconds,
-                        fraction = (rawCatSeconds.toFloat() / rawCategoryTotalSeconds.toFloat()).coerceIn(0f, 1f)
+                        fraction = (catSeconds.toFloat() / totalMergedCategorySeconds.toFloat()).coerceIn(0f, 1f)
                     )
                 }
                 .sortedByDescending { it.totalSeconds }

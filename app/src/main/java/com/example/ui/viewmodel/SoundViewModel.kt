@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Calendar
+import java.util.concurrent.ConcurrentHashMap
 
 typealias SynthUiState = com.example.playback.SynthUiState
 
@@ -135,6 +136,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     private val _searchAudioResults = MutableStateFlow<List<SoundEntity>>(emptyList())
     private var searchDebounceJob: Job? = null
     private var mixLaunchJob: Job? = null
+    private val activeCacheJobs = ConcurrentHashMap<String, Job>()
 
     val allSounds: StateFlow<List<SoundEntity>> = repository.getAllSounds()
         .stateIn(
@@ -203,6 +205,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         )
 
     private val _weekWindowStartMillis = MutableStateFlow(computeWeekWindowStartMillis())
+    val weekWindowStartMillis: StateFlow<Long> = _weekWindowStartMillis.asStateFlow()
 
     val weeklyUsageSessions: StateFlow<List<UsageSession>> = _weekWindowStartMillis
         .flatMapLatest { startMillis -> repository.getUsageSessionsSince(startMillis) }
@@ -557,9 +560,13 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                 loop = sound.source != "radiobrowser"
             )
             // Cache non-radio remote tracks in the background so subsequent plays are instant & offline-ready
-            if (sound.source != "radiobrowser") {
-                viewModelScope.launch(Dispatchers.IO) {
+            if (sound.source != "radiobrowser" && activeCacheJobs[sound.id]?.isActive != true) {
+                val job = viewModelScope.launch(Dispatchers.IO) {
                     runCatching { repository.cacheRemoteAudioIfMissing(sound) }
+                }
+                activeCacheJobs[sound.id] = job
+                job.invokeOnCompletion {
+                    activeCacheJobs.remove(sound.id, job)
                 }
             }
         } else {
@@ -686,13 +693,20 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     fun clearCache(onComplete: (() -> Unit)? = null) {
         mixLaunchJob?.cancel()
         searchDebounceJob?.cancel()
+        activeCacheJobs.values.forEach { it.cancel() }
+        activeCacheJobs.clear()
         viewModelScope.launch {
-            playerEngine.stopAll()
-            retriedCorruptSoundIds.clear()
-            _searchAudioResults.value = emptyList()
-            repository.clearCache()
-            repository.initializeCatalog()
-            onComplete?.invoke()
+            try {
+                playerEngine.stopAll()
+                retriedCorruptSoundIds.clear()
+                _searchAudioResults.value = emptyList()
+                repository.clearCache()
+                repository.initializeCatalog()
+            } catch (_: Exception) {
+                _statusBannerMessage.value = "Cache reset encountered an error"
+            } finally {
+                onComplete?.invoke()
+            }
         }
     }
 

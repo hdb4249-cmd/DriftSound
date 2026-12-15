@@ -104,7 +104,7 @@ class PlaybackSessionManager private constructor(appContext: Context) {
         }
 
         playerEngine.setOnTransientPauseChanged { paused ->
-            if (synthCreated && _synthState.value.isPlaying) {
+            if (synthCreated && (_synthState.value.isPlaying || !paused)) {
                 noiseSynthesizer.setTransientPaused(paused)
             }
         }

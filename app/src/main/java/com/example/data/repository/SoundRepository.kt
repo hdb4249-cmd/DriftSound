@@ -13,11 +13,15 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 interface SoundRepository {
     fun getAllSounds(): Flow<List<SoundEntity>>
@@ -169,6 +173,43 @@ class SoundRepositoryImpl(
                 .flatMap { row -> decodeCustomMixIds(row).asSequence() }
                 .distinct()
                 .toList()
+        }
+
+        private val SAFE_CACHE_FILENAME_REGEX = Regex("[^a-zA-Z0-9_-]")
+
+        /**
+         * Sanitizes arbitrary sound IDs into safe flat filenames inside the cache directory.
+         */
+        internal fun sanitizeCacheFileName(soundId: String): String {
+            return soundId
+                .replace(SAFE_CACHE_FILENAME_REGEX, "_")
+                .trim('_')
+                .ifEmpty { "sound_${soundId.hashCode()}" }
+        }
+
+        internal fun inferCategory(title: String, metadata: String, source: String): String {
+            val text = "$title $metadata".lowercase()
+            return when {
+                source == "radiobrowser" -> "Live Radio"
+                "piano" in text || "guitar" in text || "harp" in text || "flute" in text ||
+                    "cello" in text || "violin" in text || "strings" in text ||
+                    "instrumental" in text || "nocturne" in text || "classical" in text ||
+                    "bowl" in text || "tibetan" in text || "acoustic" in text ||
+                    "lullaby" in text || "adagio" in text || "largo" in text -> "Instrumental"
+                "rain" in text || "drizzle" in text -> "Rain"
+                "ocean" in text || "wave" in text || "sea" in text || "surf" in text -> "Ocean"
+                "thunder" in text || "storm" in text -> "Thunder"
+                "forest" in text || "wind" in text || "woods" in text || "bird" in text -> "Forest"
+                "fire" in text || "campfire" in text || "crackl" in text -> "Campfire"
+                "cricket" in text || "frog" in text -> "Night Crickets"
+                "train" in text || "rail" in text -> "Train"
+                "fan" in text -> "Fan"
+                "city" in text || "traffic" in text || "street" in text -> "City Ambience"
+                "white" in text -> "White Noise"
+                "pink" in text -> "Pink Noise"
+                "brown" in text -> "Brown Noise"
+                else -> "Sleep Music"
+            }
         }
 
         val CORE_SOUNDS: List<SoundEntity> = listOf(
@@ -361,6 +402,9 @@ class SoundRepositoryImpl(
         )
     }
 
+    private val downloadMutexes = ConcurrentHashMap<String, Mutex>()
+    private val cacheGeneration = AtomicLong(0L)
+
     override fun getAllSounds(): Flow<List<SoundEntity>> = soundDao.getAllSounds()
 
     override fun getSoundsByCategory(category: String): Flow<List<SoundEntity>> =
@@ -443,10 +487,21 @@ class SoundRepositoryImpl(
                 .distinctBy { it.id }
                 .take(6)
 
-            if (curated.isNotEmpty()) {
-                soundDao.insertSounds(curated)
+            val preserved = curated.map { item ->
+                val existing = soundDao.getSoundById(item.id)
+                if (existing != null) {
+                    item.copy(
+                        isFavorite = existing.isFavorite,
+                        localFilePath = existing.localFilePath ?: item.localFilePath
+                    )
+                } else {
+                    item
+                }
             }
-            curated
+            if (preserved.isNotEmpty()) {
+                soundDao.insertSounds(preserved)
+            }
+            preserved
         }
     }
 
@@ -573,7 +628,7 @@ class SoundRepositoryImpl(
                     return@mapNotNull null
                 }
 
-                val category = inferCategory(rawTitle, query, source = "wikimedia")
+                val category = inferCategory(rawTitle, artist, source = "wikimedia")
                 val badge = "Field Recording • ${SleepAudioQualityFilter.formatDurationBadge(durationSec)}"
                 SoundEntity(
                     id = "wiki_${page.pageId ?: rawTitle.hashCode()}",
@@ -631,7 +686,7 @@ class SoundRepositoryImpl(
                     item.license?.uppercase(),
                     item.licenseVersion
                 ).joinToString(" ").ifBlank { "Open License" }
-                val category = inferCategory(title, query, source = "openverse")
+                val category = inferCategory(title, "$creator ${item.attribution.orEmpty()}", source = "openverse")
                 val badge = "Full Track • ${SleepAudioQualityFilter.formatDurationBadge(durationSec)}"
 
                 SoundEntity(
@@ -712,7 +767,7 @@ class SoundRepositoryImpl(
                                 return@async null
                             }
 
-                            val category = inferCategory(title, query, source = "archive")
+                            val category = inferCategory(title, "$creator $fileName", source = "archive")
                             val badge = "Full Track • ${SleepAudioQualityFilter.formatDurationBadge(durationSec)}"
 
                             SoundEntity(
@@ -860,7 +915,8 @@ class SoundRepositoryImpl(
         if (sound.source != "generated" && sound.source != "radiobrowser") {
             val audioDir = File(context.filesDir, "audio_cache")
             val ext = guessExtension(sound.previewUrl)
-            val targetFile = File(audioDir, "${sound.id}.$ext")
+            val safeId = sanitizeCacheFileName(sound.id)
+            val targetFile = File(audioDir, "$safeId.$ext")
             if (isValidAudioFile(targetFile)) {
                 soundDao.updateLocalFilePath(sound.id, targetFile.absolutePath)
                 return@withContext targetFile
@@ -871,58 +927,74 @@ class SoundRepositoryImpl(
 
     override suspend fun cacheRemoteAudioIfMissing(sound: SoundEntity): File? = withContext(Dispatchers.IO) {
         if (sound.source == "generated" || sound.source == "radiobrowser") return@withContext null
-        val existing = getValidCachedFile(sound)
-        if (existing != null) return@withContext existing
         val url = sound.previewUrl?.takeIf { it.isNotBlank() } ?: return@withContext null
 
-        val audioDir = File(context.filesDir, "audio_cache").apply { if (!exists()) mkdirs() }
-        val ext = guessExtension(url)
-        val targetFile = File(audioDir, "${sound.id}.$ext")
-        val tempFile = File(audioDir, "${sound.id}.tmp")
-        try {
-            val request = Request.Builder().url(url).build()
-            var withinLimit = false
-            AudioNetworkClient.okHttpClient.newCall(request).execute().use { response ->
-                val contentType = response.header("Content-Type")?.lowercase().orEmpty()
-                val contentLength = response.body?.contentLength() ?: -1L
-                if (response.isSuccessful && !contentType.contains("text/html") &&
-                    contentLength <= MAX_REMOTE_AUDIO_BYTES
-                ) {
-                    response.body?.byteStream()?.use { input ->
-                        FileOutputStream(tempFile).use { output ->
-                            val buffer = ByteArray(8192)
-                            var totalRead = 0L
-                            var exceeded = false
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read == -1) break
-                                totalRead += read
-                                if (totalRead > MAX_REMOTE_AUDIO_BYTES) {
-                                    exceeded = true
-                                    break
+        val startGen = cacheGeneration.get()
+        val safeId = sanitizeCacheFileName(sound.id)
+        val mutex = downloadMutexes.computeIfAbsent(safeId) { Mutex() }
+
+        mutex.withLock {
+            if (cacheGeneration.get() != startGen) return@withLock null
+            val existing = getValidCachedFile(sound)
+            if (existing != null) return@withLock existing
+
+            val audioDir = File(context.filesDir, "audio_cache").apply { if (!exists()) mkdirs() }
+            val ext = guessExtension(url)
+            val targetFile = File(audioDir, "$safeId.$ext")
+            val tempFile = File(audioDir, "${safeId}_${startGen}.tmp")
+            try {
+                val request = Request.Builder().url(url).build()
+                var withinLimit = false
+                AudioNetworkClient.okHttpClient.newCall(request).execute().use { response ->
+                    val contentType = response.header("Content-Type")?.lowercase().orEmpty()
+                    val contentLength = response.body?.contentLength() ?: -1L
+                    if (response.isSuccessful && !contentType.contains("text/html") &&
+                        contentLength <= MAX_REMOTE_AUDIO_BYTES
+                    ) {
+                        response.body?.byteStream()?.use { input ->
+                            FileOutputStream(tempFile).use { output ->
+                                val buffer = ByteArray(8192)
+                                var totalRead = 0L
+                                var aborted = false
+                                while (true) {
+                                    if (cacheGeneration.get() != startGen) {
+                                        aborted = true
+                                        break
+                                    }
+                                    val read = input.read(buffer)
+                                    if (read == -1) break
+                                    totalRead += read
+                                    if (totalRead > MAX_REMOTE_AUDIO_BYTES) {
+                                        aborted = true
+                                        break
+                                    }
+                                    output.write(buffer, 0, read)
                                 }
-                                output.write(buffer, 0, read)
+                                withinLimit = !aborted && totalRead >= 64L
                             }
-                            withinLimit = !exceeded && totalRead >= 64L
                         }
                     }
                 }
-            }
-            if (withinLimit && isValidAudioFile(tempFile)) {
-                if (targetFile.exists()) targetFile.delete()
-                if (!tempFile.renameTo(targetFile)) {
-                    tempFile.copyTo(targetFile, overwrite = true)
+                if (withinLimit && cacheGeneration.get() == startGen && isValidAudioFile(tempFile)) {
+                    if (targetFile.exists()) targetFile.delete()
+                    if (!tempFile.renameTo(targetFile)) {
+                        tempFile.copyTo(targetFile, overwrite = true)
+                        tempFile.delete()
+                    }
+                    if (cacheGeneration.get() != startGen) {
+                        targetFile.delete()
+                        return@withLock null
+                    }
+                    soundDao.updateLocalFilePath(sound.id, targetFile.absolutePath)
+                    return@withLock targetFile
+                } else {
                     tempFile.delete()
                 }
-                soundDao.updateLocalFilePath(sound.id, targetFile.absolutePath)
-                return@withContext targetFile
-            } else {
+            } catch (_: Exception) {
                 tempFile.delete()
             }
-        } catch (_: Exception) {
-            tempFile.delete()
+            null
         }
-        null
     }
 
     override suspend fun prepareSoundFile(sound: SoundEntity): File = withContext(Dispatchers.IO) {
@@ -952,10 +1024,14 @@ class SoundRepositoryImpl(
             val noiseType = NoiseGenerator.resolveNoiseTypeForSoundId(sound.id, sound.category)
             NoiseGenerator.deleteCachedFile(context, noiseType)
         } else {
+            val safeId = sanitizeCacheFileName(sound.id)
             val audioDir = File(context.filesDir, "audio_cache")
             if (audioDir.exists()) {
                 audioDir.listFiles()?.forEach { file ->
-                    if (file.name.startsWith("${sound.id}.")) {
+                    if (file.name.startsWith("$safeId.") ||
+                        file.name.startsWith("${safeId}_") ||
+                        file.name.startsWith("${sound.id}.")
+                    ) {
                         file.delete()
                     }
                 }
@@ -1007,6 +1083,7 @@ class SoundRepositoryImpl(
     }
 
     override suspend fun clearCache() = withContext(Dispatchers.IO) {
+        cacheGeneration.incrementAndGet()
         val audioDir = File(context.filesDir, "audio_cache")
         if (audioDir.exists()) {
             audioDir.listFiles()?.forEach { it.delete() }
@@ -1025,9 +1102,10 @@ class SoundRepositoryImpl(
         if (!file.exists() || file.length() < 64L) return false
         return try {
             val header = ByteArray(12)
-            FileInputStream(file).use { it.read(header) }
+            val bytesRead = FileInputStream(file).use { it.read(header) }
+            if (bytesRead < 4) return false
             val sig = String(header, 0, 4, Charsets.US_ASCII)
-            val boxSig = String(header, 4, 4, Charsets.US_ASCII)
+            val boxSig = if (bytesRead >= 8) String(header, 4, 4, Charsets.US_ASCII) else ""
             val isWav = sig == "RIFF" && NoiseGenerator.isValidWavHeader(file)
             val isOgg = sig == "OggS"
             val isFlac = sig == "fLaC"
@@ -1074,31 +1152,6 @@ class SoundRepositoryImpl(
             return m * 60.0 + s
         }
         return null
-    }
-
-    private fun inferCategory(title: String, query: String, source: String): String {
-        val text = "$title $query".lowercase()
-        return when {
-            source == "radiobrowser" -> "Live Radio"
-            "piano" in text || "guitar" in text || "harp" in text || "flute" in text ||
-                "cello" in text || "violin" in text || "strings" in text ||
-                "instrumental" in text || "nocturne" in text || "classical" in text ||
-                "bowl" in text || "tibetan" in text || "acoustic" in text ||
-                "lullaby" in text || "adagio" in text || "largo" in text -> "Instrumental"
-            "rain" in text || "drizzle" in text -> "Rain"
-            "ocean" in text || "wave" in text || "sea" in text || "surf" in text -> "Ocean"
-            "thunder" in text || "storm" in text -> "Thunder"
-            "forest" in text || "wind" in text || "woods" in text || "bird" in text -> "Forest"
-            "fire" in text || "campfire" in text || "crackl" in text -> "Campfire"
-            "cricket" in text || "frog" in text -> "Night Crickets"
-            "train" in text || "rail" in text -> "Train"
-            "fan" in text -> "Fan"
-            "city" in text || "traffic" in text || "street" in text -> "City Ambience"
-            "white" in text -> "White Noise"
-            "pink" in text -> "Pink Noise"
-            "brown" in text -> "Brown Noise"
-            else -> "Sleep Music"
-        }
     }
 
     private fun inferIconName(category: String, title: String = ""): String {

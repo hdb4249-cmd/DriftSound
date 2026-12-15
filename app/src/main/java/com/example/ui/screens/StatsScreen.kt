@@ -92,6 +92,7 @@ fun StatsScreen(
     modifier: Modifier = Modifier
 ) {
     val weeklySessions by viewModel.weeklyUsageSessions.collectAsStateWithLifecycle()
+    val weekWindowStartMillis by viewModel.weekWindowStartMillis.collectAsStateWithLifecycle()
     val recentSessions by viewModel.recentUsageSessions.collectAsStateWithLifecycle()
     val activeMix by viewModel.activeMix.collectAsStateWithLifecycle()
     val synthState by viewModel.synthState.collectAsStateWithLifecycle()
@@ -103,7 +104,7 @@ fun StatsScreen(
         }
     }
 
-    val summary = remember(weeklySessions) {
+    val summary = remember(weeklySessions, weekWindowStartMillis) {
         SleepStatsCalculator.buildWeeklySummary(weeklySessions)
     }
 

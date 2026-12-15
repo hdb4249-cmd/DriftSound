@@ -9,7 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
@@ -51,6 +53,16 @@ class PlaybackService : Service() {
         @Volatile
         private var lastNotifyElapsedMs: Long = 0L
 
+        private val mainHandler = Handler(Looper.getMainLooper())
+
+        @Volatile
+        private var pendingFlushRunnable: Runnable? = null
+
+        private fun cancelPendingFlush() {
+            pendingFlushRunnable?.let { mainHandler.removeCallbacks(it) }
+            pendingFlushRunnable = null
+        }
+
         fun updateNotification(
             context: Context,
             activeCount: Int,
@@ -59,6 +71,7 @@ class PlaybackService : Service() {
         ) {
             try {
                 if (activeCount <= 0) {
+                    cancelPendingFlush()
                     lastActiveCount = 0
                     lastSummary = ""
                     lastHoldWakeLock = false
@@ -87,12 +100,29 @@ class PlaybackService : Service() {
                     val wakeChanged = holdWakeLock != lastHoldWakeLock
                     if (wakeChanged) {
                         service.syncWakeLock(holdWakeLock)
-                    }
-                    if (!countChanged && (now - lastNotifyElapsedMs) < MIN_NOTIFY_INTERVAL_MS) {
-                        lastSummary = normalizedSummary
                         lastHoldWakeLock = holdWakeLock
+                    }
+                    val elapsed = now - lastNotifyElapsedMs
+                    if (!countChanged && elapsed < MIN_NOTIFY_INTERVAL_MS) {
+                        // Schedule a trailing flush so the final state is posted once the throttle window passes
+                        cancelPendingFlush()
+                        val remainingMs = (MIN_NOTIFY_INTERVAL_MS - elapsed).coerceAtLeast(16L)
+                        val flush = Runnable {
+                            pendingFlushRunnable = null
+                            val activeService = runningInstance ?: return@Runnable
+                            if (lastActiveCount <= 0) return@Runnable
+                            if (normalizedSummary != lastSummary || activeCount != lastActiveCount) {
+                                lastActiveCount = activeCount
+                                lastSummary = normalizedSummary
+                                lastNotifyElapsedMs = SystemClock.elapsedRealtime()
+                                activeService.updateNotificationInPlace(activeCount, normalizedSummary)
+                            }
+                        }
+                        pendingFlushRunnable = flush
+                        mainHandler.postDelayed(flush, remainingMs)
                         return
                     }
+                    cancelPendingFlush()
                     lastActiveCount = activeCount
                     lastSummary = normalizedSummary
                     lastHoldWakeLock = holdWakeLock
@@ -101,6 +131,7 @@ class PlaybackService : Service() {
                     return
                 }
 
+                cancelPendingFlush()
                 lastActiveCount = activeCount
                 lastSummary = normalizedSummary
                 lastHoldWakeLock = holdWakeLock
@@ -166,6 +197,7 @@ class PlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        cancelPendingFlush()
         releaseWakeLock()
         if (runningInstance === this) {
             runningInstance = null

@@ -307,8 +307,17 @@ class ExoPlayerMixer(
         envelopeJobs.remove(soundId)?.cancel()
         envelopeJobs[soundId] = coroutineScope.launch(Dispatchers.Main) {
             // Wait until the stream/file is actually ready so buffered remote audio fades in cleanly
-            while (isActive && playerMap[soundId] === player && player.playbackState != Player.STATE_READY) {
+            while (
+                isActive &&
+                playerMap[soundId] === player &&
+                player.playbackState != Player.STATE_READY &&
+                player.playbackState != Player.STATE_ENDED &&
+                player.playbackState != Player.STATE_IDLE
+            ) {
                 delay(40L)
+            }
+            if (!isActive || playerMap[soundId] !== player || player.playbackState != Player.STATE_READY) {
+                return@launch
             }
 
             val fadeSteps = 15
@@ -396,6 +405,7 @@ class ExoPlayerMixer(
         externalSynthActive = false
         externalSynthDescription = null
         pausedForTransientFocus = false
+        onTransientPauseChanged?.invoke(false)
         onExternalStopAll?.invoke()
         _isPlaying.value = false
         timerFadeMultiplier = 1.0f
@@ -470,6 +480,7 @@ class ExoPlayerMixer(
             registerNoisyReceiver()
         } else if (!anyPlaying && wasPlaying) {
             pausedForTransientFocus = false
+            onTransientPauseChanged?.invoke(false)
             unregisterNoisyReceiver()
             abandonAudioFocus()
         } else if (anyPlaying && !hasAudioFocus) {

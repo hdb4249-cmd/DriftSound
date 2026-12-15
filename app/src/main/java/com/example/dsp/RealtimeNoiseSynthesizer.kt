@@ -242,6 +242,7 @@ class RealtimeNoiseSynthesizer {
         val existing = currentSessionRef.get()
         if (existing != null && !existing.stopRequested.get()) return
 
+        transientPaused.set(false)
         val session = SynthSession()
         val previous = currentSessionRef.getAndSet(session)
         previous?.stopRequested?.set(true)
@@ -257,6 +258,7 @@ class RealtimeNoiseSynthesizer {
      * (safe to invoke directly from the Main/UI thread).
      */
     fun stop() {
+        transientPaused.set(false)
         val session = currentSessionRef.getAndSet(null) ?: return
         session.stopRequested.set(true)
     }
@@ -273,6 +275,7 @@ class RealtimeNoiseSynthesizer {
         ).coerceAtLeast(CHUNK_SAMPLES * 4)
 
         var track: AudioTrack? = null
+        var drainedFadeOut = false
         try {
             track = AudioTrack.Builder()
                 .setAudioAttributes(
@@ -355,6 +358,7 @@ class RealtimeNoiseSynthesizer {
             // Click-free ~10ms linear fade-out before stopping the AudioTrack
             if (!wasPaused && track.playState == AudioTrack.PLAYSTATE_PLAYING) {
                 writeFadeOutChunk(track, processor, floatBuf, shortBuf)
+                drainedFadeOut = true
             }
         } catch (_: Exception) {
             // Ensure audio errors never crash the app
@@ -362,9 +366,14 @@ class RealtimeNoiseSynthesizer {
             currentSessionRef.compareAndSet(session, null)
             session.trackRef.compareAndSet(track, null)
             try {
-                track?.pause()
-                track?.flush()
-                track?.stop()
+                if (drainedFadeOut) {
+                    // Let AudioTrack drain the written 10ms fade-out ramp cleanly instead of flushing it away
+                    track?.stop()
+                } else {
+                    track?.pause()
+                    track?.flush()
+                    track?.stop()
+                }
                 track?.release()
             } catch (_: Exception) {
             }

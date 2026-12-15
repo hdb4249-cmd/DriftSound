@@ -611,4 +611,45 @@ class ExampleUnitTest {
             SoundRepositoryImpl.decodeCustomMixIds("legacy_a, legacy_b")
         )
     }
+
+    @Test
+    fun `category mix fractions match merged category durations when tracks overlap`() {
+        val now = 1_765_400_000_000L
+        val start = now - 3_600_000L
+        // Two overlapping 30m Instrumental tracks (merged = 30m) + one 30m Rain track (merged = 30m)
+        val sessions = listOf(
+            UsageSession(1, "inst_slow_piano", "Slow Piano", "Instrumental", startedAtMillis = start, durationSeconds = 1800L),
+            UsageSession(2, "inst_celestial_harp", "Sleep Harp", "Instrumental", startedAtMillis = start, durationSeconds = 1800L),
+            UsageSession(3, "ambient_gentle_rain", "Gentle Rain", "Rain", startedAtMillis = start, durationSeconds = 1800L)
+        )
+        val summary = SleepStatsCalculator.buildWeeklySummary(sessions, referenceNowMillis = now)
+        val instrumental = summary.categories.first { it.category == "Instrumental" }
+        val rain = summary.categories.first { it.category == "Rain" }
+        assertEquals(1800L, instrumental.totalSeconds)
+        assertEquals(1800L, rain.totalSeconds)
+        assertEquals(0.5f, instrumental.fraction, 0.001f)
+        assertEquals(0.5f, rain.fraction, 0.001f)
+    }
+
+    @Test
+    fun `cache filename sanitizer strips path traversal and inferCategory uses track metadata`() {
+        val sanitized = SoundRepositoryImpl.sanitizeCacheFileName("ia_../../bad:id?123")
+        assertFalse(sanitized.contains('/'))
+        assertFalse(sanitized.contains(".."))
+        assertEquals("ia_______bad_id_123", sanitized)
+        assertFalse(SoundRepositoryImpl.sanitizeCacheFileName("../../etc/passwd").contains(".."))
+
+        assertEquals(
+            "Campfire",
+            SoundRepositoryImpl.inferCategory("Cozy Fireplace Crackling", "Field Recordist", source = "wikimedia")
+        )
+        assertEquals(
+            "Rain",
+            SoundRepositoryImpl.inferCategory("Gentle Evening Rain", "NatureAudio", source = "openverse")
+        )
+        assertEquals(
+            "Instrumental",
+            SoundRepositoryImpl.inferCategory("Moonlight Nocturne", "Solo Piano", source = "archive")
+        )
+    }
 }

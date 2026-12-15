@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.DirectionsRailway
 import androidx.compose.material.icons.filled.Equalizer
@@ -318,7 +319,7 @@ private fun getIconForName(iconName: String, category: String): ImageVector {
         category.equals("Campfire", ignoreCase = true) || iconName == "local_fire_department" -> Icons.Default.LocalFireDepartment
         category.equals("City Ambience", ignoreCase = true) || iconName == "apartment" -> Icons.Default.Apartment
         category.equals("Train", ignoreCase = true) || iconName == "directions_railway" -> Icons.Default.DirectionsRailway
-        category.equals("Fan", ignoreCase = true) || iconName == "mode_fan" -> Icons.Default.GraphicEq
+        category.equals("Fan", ignoreCase = true) || iconName == "mode_fan" -> Icons.Default.Air
         category.contains("Noise", ignoreCase = true) -> Icons.Default.GraphicEq
         category.equals("Night Crickets", ignoreCase = true) -> Icons.Default.NightsStay
         else -> Icons.Default.Equalizer
