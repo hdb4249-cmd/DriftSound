@@ -195,8 +195,13 @@ fun ActiveMixerBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    val timerLabel = if (timerSecondsLeft in 1..30) {
+                        "Sleep Timer: ${formatTimer(timerSecondsLeft)} remaining (Fade-out active)"
+                    } else {
+                        "Sleep Timer: ${formatTimer(timerSecondsLeft)} remaining"
+                    }
                     Text(
-                        text = "Sleep Timer: ${formatTimer(timerSecondsLeft)} remaining (Fade-out active)",
+                        text = timerLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -234,9 +239,7 @@ fun ActiveMixerBar(
 
                             IconButton(
                                 onClick = { onRemoveSound(activeState.sound.id) },
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .minimumInteractiveComponentSize()
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
@@ -278,9 +281,8 @@ fun ActiveMixerBar(
     if (showSaveMixDialog) {
         var mixNameText by remember { mutableStateOf("") }
         Dialog(onDismissRequest = { showSaveMixDialog = false }) {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            EyeCareDialogCard(
+                shape = RoundedCornerShape(20.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(20.dp),

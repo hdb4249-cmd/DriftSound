@@ -71,10 +71,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.data.model.SynthPreset
 import com.example.dsp.DspNoiseProcessor
 import com.example.dsp.SynthNoiseColor
+import com.example.ui.components.EyeCareDialogCard
 import com.example.ui.components.MiniWaveformBadge
 import com.example.ui.components.SleepTimerDialog
 import com.example.ui.viewmodel.SoundViewModel
@@ -377,6 +381,9 @@ fun SynthScreen(
                                 onValueChange = { pos ->
                                     viewModel.setSynthHighPassHz(logPosToHz(pos, 20f, 2000f))
                                 },
+                                onValueChangeFinished = {
+                                    viewModel.commitSynthNotificationUpdate()
+                                },
                                 colors = SliderDefaults.colors(
                                     thumbColor = accentColor,
                                     activeTrackColor = accentColor
@@ -421,6 +428,9 @@ fun SynthScreen(
                                 value = hzToLogPos(synthState.lowPassHz, 200f, 16000f),
                                 onValueChange = { pos ->
                                     viewModel.setSynthLowPassHz(logPosToHz(pos, 200f, 16000f))
+                                },
+                                onValueChangeFinished = {
+                                    viewModel.commitSynthNotificationUpdate()
                                 },
                                 colors = SliderDefaults.colors(
                                     thumbColor = accentColor,
@@ -549,9 +559,8 @@ fun SynthScreen(
     if (showSaveDialog) {
         var presetName by remember { mutableStateOf("") }
         Dialog(onDismissRequest = { showSaveDialog = false }) {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            EyeCareDialogCard(
+                shape = RoundedCornerShape(20.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
@@ -623,16 +632,26 @@ private fun FrequencyResponseCanvas(
     modifier: Modifier = Modifier
 ) {
     var animTime by remember { mutableFloatStateOf(0f) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val curvePath = remember { Path() }
+    val fillPath = remember { Path() }
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
 
-    LaunchedEffect(isPlaying) {
+    LaunchedEffect(isPlaying, lifecycleOwner) {
         if (!isPlaying) return@LaunchedEffect
-        var start = -1L
-        while (true) {
-            withFrameNanos { nanos ->
-                if (start < 0L) start = nanos
-                animTime = (nanos - start) / 1_000_000_000f
+        var accumulatedSec = 0f
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var lastNanos = -1L
+            while (true) {
+                withFrameNanos { nanos ->
+                    if (lastNanos >= 0L) {
+                        accumulatedSec += ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.25f)
+                        animTime = accumulatedSec
+                    }
+                    lastNanos = nanos
+                }
+                delay(33L)
             }
-            delay(32L)
         }
     }
 
@@ -657,8 +676,8 @@ private fun FrequencyResponseCanvas(
             )
         }
 
-        val curvePath = Path()
-        val fillPath = Path()
+        curvePath.reset()
+        fillPath.reset()
         val steps = 110
 
         for (i in 0..steps) {
@@ -704,7 +723,6 @@ private fun FrequencyResponseCanvas(
         // Cutoff frequency dashed marker lines
         val hpfX = ((ln(hpfHz.toDouble().coerceIn(minFreq, maxFreq) / minFreq) / ln(maxFreq / minFreq)) * w).toFloat()
         val lpfX = ((ln(lpfHz.toDouble().coerceIn(minFreq, maxFreq) / minFreq) / ln(maxFreq / minFreq)) * w).toFloat()
-        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
 
         drawLine(
             color = Color.White.copy(alpha = 0.65f),

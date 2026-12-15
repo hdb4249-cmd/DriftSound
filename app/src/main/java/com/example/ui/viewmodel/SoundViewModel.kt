@@ -14,16 +14,16 @@ import com.example.data.preferences.SleepPreferencesStore
 import com.example.data.repository.SleepAudioQualityFilter
 import com.example.data.repository.SoundRepository
 import com.example.data.repository.SoundRepositoryImpl
-import com.example.dsp.RealtimeNoiseSynthesizer
 import com.example.dsp.SynthNoiseColor
 import com.example.playback.ActiveSoundState
 import com.example.playback.ExoPlayerMixer
+import com.example.playback.PlaybackSessionManager
 import com.example.playback.SoundPlayerEngine
 import com.example.ui.components.CuratedVisualBackdrop
 import com.example.ui.components.CuratedVisualBackdrops
 import com.example.ui.components.VisualScene
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,40 +31,23 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
-data class SynthUiState(
-    val isPlaying: Boolean = false,
-    val noiseColor: SynthNoiseColor = SynthNoiseColor.PINK,
-    val highPassHz: Float = 60f,
-    val lowPassHz: Float = 2800f,
-    val volume: Float = 0.75f
-)
+typealias SynthUiState = com.example.playback.SynthUiState
 
-private data class ActiveSessionMeta(
-    val soundId: String,
-    val soundName: String,
-    val category: String,
-    val startedAtMillis: Long
-)
-
+@OptIn(ExperimentalCoroutinesApi::class)
 class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
     private val soundDao = AppDatabase.getInstance(application).soundDao()
     val repository: SoundRepository = SoundRepositoryImpl(application, soundDao)
     private val preferencesStore = SleepPreferencesStore(application)
-    val playerEngine: SoundPlayerEngine = ExoPlayerMixer(application, viewModelScope)
-    private var synthCreated = false
-    private val noiseSynthesizer: RealtimeNoiseSynthesizer by lazy {
-        synthCreated = true
-        RealtimeNoiseSynthesizer()
-    }
-    private val activeSessionStarts = mutableMapOf<String, ActiveSessionMeta>()
+    private val sessionManager = PlaybackSessionManager.getInstance(application)
+    val playerEngine: SoundPlayerEngine = sessionManager.playerEngine
     private val retriedCorruptSoundIds = mutableSetOf<String>()
-    @Volatile
-    private var pendingTimerCompletion = false
 
     val allCategories = listOf(
         "All",
@@ -116,17 +99,13 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     private val _showPhotoBackdrop = MutableStateFlow(false)
     val showPhotoBackdrop: StateFlow<Boolean> = _showPhotoBackdrop.asStateFlow()
 
-    private val _nightDimLevel = MutableStateFlow(0.20f)
-    val nightDimLevel: StateFlow<Float> = _nightDimLevel.asStateFlow()
-
     private val _curatedBackdrops = MutableStateFlow(CuratedVisualBackdrops.backdropsForScene(VisualScene.AUTO))
     val curatedBackdrops: StateFlow<List<CuratedVisualBackdrop>> = _curatedBackdrops.asStateFlow()
 
     private val _currentBackdropIndex = MutableStateFlow(0)
     val currentBackdropIndex: StateFlow<Int> = _currentBackdropIndex.asStateFlow()
 
-    private val _synthState = MutableStateFlow(SynthUiState())
-    val synthState: StateFlow<SynthUiState> = _synthState.asStateFlow()
+    val synthState: StateFlow<SynthUiState> = sessionManager.synthState
 
     private val _isSleepModeActive = MutableStateFlow(false)
     val isSleepModeActive: StateFlow<Boolean> = _isSleepModeActive.asStateFlow()
@@ -136,6 +115,14 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = SleepAppearanceSettings()
+        )
+
+    val nightDimLevel: StateFlow<Float> = appearanceSettings
+        .map { (1.0f - it.nightBrightness).coerceIn(0.0f, 0.85f) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = (1.0f - SleepAppearanceSettings().nightBrightness).coerceIn(0.0f, 0.85f)
         )
 
     val synthPresets: StateFlow<List<SynthPreset>> = repository.getAllSynthPresets()
@@ -215,21 +202,15 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = emptyList()
         )
 
-    private val weekWindowStartMillis: Long = Calendar.getInstance().apply {
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-        add(Calendar.DAY_OF_YEAR, -6)
-    }.timeInMillis
+    private val _weekWindowStartMillis = MutableStateFlow(computeWeekWindowStartMillis())
 
-    val weeklyUsageSessions: StateFlow<List<UsageSession>> =
-        repository.getUsageSessionsSince(weekWindowStartMillis)
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000),
-                initialValue = emptyList()
-            )
+    val weeklyUsageSessions: StateFlow<List<UsageSession>> = _weekWindowStartMillis
+        .flatMapLatest { startMillis -> repository.getUsageSessionsSince(startMillis) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
     val recentUsageSessions: StateFlow<List<UsageSession>> =
         repository.getRecentUsageSessions(limit = 50)
@@ -240,24 +221,14 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
             )
 
     init {
-        playerEngine.setOnExternalStopAll {
-            val completedByTimer = pendingTimerCompletion
-            flushSynthSession(completedWithTimer = completedByTimer)
-            if (activeSessionStarts.keys.none { it != SYNTH_SESSION_ID }) {
-                pendingTimerCompletion = false
+        viewModelScope.launch {
+            sessionManager.sleepTimerFinishedEvents.collect {
+                _isSleepModeActive.value = false
             }
-            if (synthCreated) {
-                noiseSynthesizer.stop()
-            }
-            _synthState.value = _synthState.value.copy(isPlaying = false)
         }
-        playerEngine.setOnSleepTimerFinished {
-            pendingTimerCompletion = true
-            _isSleepModeActive.value = false
-        }
-        playerEngine.setOnPlaybackError { failedSound ->
-            viewModelScope.launch {
-                // Immediately purge any corrupt/partial cached file so bad audio can NEVER persist
+
+        viewModelScope.launch {
+            sessionManager.playbackErrorEvents.collect { failedSound ->
                 repository.invalidateCachedAudio(failedSound)
 
                 if (failedSound.source == "generated" && retriedCorruptSoundIds.add(failedSound.id)) {
@@ -270,7 +241,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                     }.isSuccess
                     if (recovered) {
                         _statusBannerMessage.value = "Refreshed audio for ${failedSound.displayName}"
-                        return@launch
+                        return@collect
                     }
                 }
 
@@ -278,58 +249,6 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                     "Could not play ${failedSound.displayName} — tap again to retry"
                 } else {
                     "Stream unavailable for \"${failedSound.displayName}\" — try another track"
-                }
-            }
-        }
-
-        viewModelScope.launch {
-            playerEngine.activeMixState.collect { currentMix ->
-                val now = System.currentTimeMillis()
-                val activeIds = currentMix.keys
-
-                // Record sessions for any sounds that just stopped
-                val stoppedIds = activeSessionStarts.keys
-                    .filter { it != SYNTH_SESSION_ID && it !in activeIds }
-                val completedByTimer = pendingTimerCompletion
-                stoppedIds.forEach { stoppedId ->
-                    activeSessionStarts.remove(stoppedId)?.let { meta ->
-                        val durationSec = ((now - meta.startedAtMillis) / 1000L).coerceAtLeast(0L)
-                        if (durationSec >= MIN_LOGGED_SESSION_SECONDS) {
-                            repository.recordUsageSession(
-                                UsageSession(
-                                    soundId = meta.soundId,
-                                    soundName = meta.soundName,
-                                    category = meta.category,
-                                    startedAtMillis = meta.startedAtMillis,
-                                    durationSeconds = durationSec,
-                                    completedWithTimer = completedByTimer
-                                )
-                            )
-                        }
-                    }
-                }
-                if (activeIds.isEmpty()) {
-                    pendingTimerCompletion = false
-                }
-
-                // Start tracking newly playing sounds
-                currentMix.forEach { (id, state) ->
-                    if (!activeSessionStarts.containsKey(id)) {
-                        activeSessionStarts[id] = ActiveSessionMeta(
-                            soundId = state.sound.id,
-                            soundName = state.sound.displayName,
-                            category = state.sound.category,
-                            startedAtMillis = now
-                        )
-                    }
-                }
-            }
-        }
-
-        viewModelScope.launch {
-            playerEngine.masterFadeMultiplier.collect { mult ->
-                if (synthCreated) {
-                    noiseSynthesizer.masterFadeMultiplier = mult
                 }
             }
         }
@@ -344,135 +263,46 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    companion object {
-        private const val SYNTH_SESSION_ID = "dsp_realtime_synth"
-        private const val MIN_LOGGED_SESSION_SECONDS = 2L
+    private fun computeWeekWindowStartMillis(): Long {
+        return Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, -6)
+        }.timeInMillis
     }
 
-    private fun startOrRotateSynthSession(color: SynthNoiseColor) {
-        val existing = activeSessionStarts[SYNTH_SESSION_ID]
-        val nextName = "${color.label} Synth"
-        val nextCategory = "${color.label} Noise"
-        if (existing != null && existing.soundName == nextName) return
-        if (existing != null) {
-            flushSynthSession(completedWithTimer = false)
-        }
-        activeSessionStarts[SYNTH_SESSION_ID] = ActiveSessionMeta(
-            soundId = SYNTH_SESSION_ID,
-            soundName = nextName,
-            category = nextCategory,
-            startedAtMillis = System.currentTimeMillis()
-        )
-    }
-
-    private fun flushSynthSession(completedWithTimer: Boolean, scope: CoroutineScope = viewModelScope) {
-        val meta = activeSessionStarts.remove(SYNTH_SESSION_ID) ?: return
-        val durationSec = ((System.currentTimeMillis() - meta.startedAtMillis) / 1000L).coerceAtLeast(0L)
-        if (durationSec >= MIN_LOGGED_SESSION_SECONDS) {
-            scope.launch {
-                repository.recordUsageSession(
-                    UsageSession(
-                        soundId = meta.soundId,
-                        soundName = meta.soundName,
-                        category = meta.category,
-                        startedAtMillis = meta.startedAtMillis,
-                        durationSeconds = durationSec,
-                        completedWithTimer = completedWithTimer
-                    )
-                )
-            }
+    fun refreshStatsWindow() {
+        val currentStart = computeWeekWindowStartMillis()
+        if (_weekWindowStartMillis.value != currentStart) {
+            _weekWindowStartMillis.value = currentStart
         }
     }
 
     // --- Custom DSP Noise Synthesizer Controls ---
 
-    fun toggleSynthPlayback() {
-        val current = _synthState.value
-        if (current.isPlaying) {
-            flushSynthSession(completedWithTimer = false)
-            noiseSynthesizer.stop()
-            _synthState.value = current.copy(isPlaying = false)
-            playerEngine.setExternalSynthStatus(false, null)
-        } else {
-            applySynthParamsToEngine(current)
-            noiseSynthesizer.start()
-            startOrRotateSynthSession(current.noiseColor)
-            val updated = current.copy(isPlaying = true)
-            _synthState.value = updated
-            playerEngine.setExternalSynthStatus(true, formatSynthSummary(updated))
-        }
-    }
+    fun toggleSynthPlayback() = sessionManager.toggleSynthPlayback()
 
-    fun setSynthNoiseColor(color: SynthNoiseColor) {
-        val updated = _synthState.value.copy(noiseColor = color)
-        _synthState.value = updated
-        noiseSynthesizer.noiseColor = color
-        if (updated.isPlaying) {
-            startOrRotateSynthSession(color)
-            playerEngine.setExternalSynthStatus(true, formatSynthSummary(updated))
-        }
-    }
+    fun setSynthNoiseColor(color: SynthNoiseColor) = sessionManager.setSynthNoiseColor(color)
 
-    fun setSynthHighPassHz(hz: Float) {
-        val clampedHpf = hz.coerceIn(20f, 2000f)
-        val current = _synthState.value
-        val adjustedLpf = current.lowPassHz.coerceAtLeast((clampedHpf * 1.25f).coerceAtLeast(200f))
-        val updated = current.copy(highPassHz = clampedHpf, lowPassHz = adjustedLpf)
-        _synthState.value = updated
-        noiseSynthesizer.highPassHz = clampedHpf
-        noiseSynthesizer.lowPassHz = adjustedLpf
-        if (updated.isPlaying) {
-            playerEngine.setExternalSynthStatus(true, formatSynthSummary(updated))
-        }
-    }
+    fun setSynthHighPassHz(hz: Float) = sessionManager.setSynthHighPassHz(hz)
 
-    fun setSynthLowPassHz(hz: Float) {
-        val clampedLpf = hz.coerceIn(200f, 16000f)
-        val current = _synthState.value
-        val adjustedHpf = current.highPassHz.coerceAtMost((clampedLpf / 1.25f).coerceAtLeast(20f))
-        val updated = current.copy(highPassHz = adjustedHpf, lowPassHz = clampedLpf)
-        _synthState.value = updated
-        noiseSynthesizer.highPassHz = adjustedHpf
-        noiseSynthesizer.lowPassHz = clampedLpf
-        if (updated.isPlaying) {
-            playerEngine.setExternalSynthStatus(true, formatSynthSummary(updated))
-        }
-    }
+    fun setSynthLowPassHz(hz: Float) = sessionManager.setSynthLowPassHz(hz)
 
-    fun setSynthVolume(volume: Float) {
-        val clamped = volume.coerceIn(0f, 1f)
-        _synthState.value = _synthState.value.copy(volume = clamped)
-        noiseSynthesizer.volume = clamped
-    }
+    fun commitSynthNotificationUpdate() = sessionManager.commitSynthNotificationUpdate()
+
+    fun setSynthVolume(volume: Float) = sessionManager.setSynthVolume(volume)
 
     fun applySynthFrequencyProfile(
         color: SynthNoiseColor,
         hpfHz: Float,
         lpfHz: Float,
         autoStart: Boolean = true
-    ) {
-        val safeHpf = hpfHz.coerceIn(20f, 2000f)
-        val safeLpf = lpfHz.coerceIn((safeHpf * 1.25f).coerceAtLeast(200f), 16000f)
-        val shouldPlay = autoStart || _synthState.value.isPlaying
-        val updated = _synthState.value.copy(
-            noiseColor = color,
-            highPassHz = safeHpf,
-            lowPassHz = safeLpf,
-            isPlaying = shouldPlay
-        )
-        _synthState.value = updated
-        applySynthParamsToEngine(updated)
-        if (shouldPlay && !noiseSynthesizer.isRunning()) {
-            noiseSynthesizer.start()
-        }
-        if (shouldPlay) {
-            startOrRotateSynthSession(color)
-            playerEngine.setExternalSynthStatus(true, formatSynthSummary(updated))
-        }
-    }
+    ) = sessionManager.applySynthFrequencyProfile(color, hpfHz, lpfHz, autoStart)
 
     fun saveCustomSynthPreset(name: String) {
-        val s = _synthState.value
+        val s = synthState.value
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
@@ -506,25 +336,6 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun applySynthParamsToEngine(state: SynthUiState) {
-        noiseSynthesizer.noiseColor = state.noiseColor
-        noiseSynthesizer.highPassHz = state.highPassHz
-        noiseSynthesizer.lowPassHz = state.lowPassHz
-        noiseSynthesizer.volume = state.volume
-    }
-
-    private fun formatSynthSummary(state: SynthUiState): String {
-        return "${state.noiseColor.label} Synth (${formatHz(state.highPassHz)}–${formatHz(state.lowPassHz)})"
-    }
-
-    private fun formatHz(hz: Float): String {
-        return if (hz >= 1000f) {
-            String.format(java.util.Locale.US, "%.1fkHz", hz / 1000f)
-        } else {
-            "${hz.toInt()}Hz"
-        }
-    }
-
     // --- Catalog, Search & Playback ---
 
     fun selectCategory(category: String) {
@@ -542,7 +353,8 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         searchDebounceJob?.cancel()
-        if (next.isEmpty() && _searchQuery.value.isBlank()) {
+        val trimmedQuery = _searchQuery.value.trim()
+        if (next.isEmpty() && trimmedQuery.isBlank()) {
             _searchAudioResults.value = emptyList()
             _isDiscoveringOnline.value = false
             _statusBannerMessage.value = null
@@ -551,23 +363,34 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
         if (next.isNotEmpty()) {
             val combinedQuery = listOf(
-                _searchQuery.value.trim(),
+                trimmedQuery,
                 SleepAudioQualityFilter.buildOnlineQueryForTags(next)
             ).filter { it.isNotBlank() }.joinToString(" ")
             searchDebounceJob = viewModelScope.launch {
                 delay(420L)
                 executeGlobalAudioSearch(combinedQuery)
             }
+        } else if (trimmedQuery.length >= 2) {
+            searchDebounceJob = viewModelScope.launch {
+                delay(320L)
+                executeGlobalAudioSearch(trimmedQuery)
+            }
         }
     }
 
     fun clearSearchTags() {
         _selectedTags.value = emptySet()
-        if (_searchQuery.value.isBlank()) {
-            searchDebounceJob?.cancel()
+        searchDebounceJob?.cancel()
+        val trimmedQuery = _searchQuery.value.trim()
+        if (trimmedQuery.isBlank()) {
             _searchAudioResults.value = emptyList()
             _isDiscoveringOnline.value = false
             _statusBannerMessage.value = null
+        } else if (trimmedQuery.length >= 2) {
+            searchDebounceJob = viewModelScope.launch {
+                delay(280L)
+                executeGlobalAudioSearch(trimmedQuery)
+            }
         }
     }
 
@@ -665,8 +488,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setNightDimLevel(value: Float) {
-        val clamped = value.coerceIn(0.0f, 0.9f)
-        _nightDimLevel.value = clamped
+        val clamped = value.coerceIn(0.0f, 0.85f)
         setNightBrightness((1.0f - clamped).coerceIn(0.15f, 1.0f))
     }
 
@@ -684,7 +506,6 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setNightBrightness(brightness: Float) {
         val clamped = brightness.coerceIn(0.15f, 1.0f)
-        _nightDimLevel.value = (1.0f - clamped).coerceIn(0.0f, 0.85f)
         viewModelScope.launch {
             preferencesStore.setNightBrightness(clamped)
         }
@@ -717,16 +538,33 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun startConfiguredSound(sound: SoundEntity) {
         if (sound.source == "generated") {
             val file = repository.prepareSoundFile(sound)
-            playerEngine.toggleSound(sound, file)
-        } else if (!sound.previewUrl.isNullOrBlank()) {
+            playerEngine.toggleSound(sound.copy(localFilePath = file.absolutePath), file)
+            return
+        }
+
+        if (sound.source != "radiobrowser") {
+            val cached = repository.getValidCachedFile(sound)
+            if (cached != null) {
+                playerEngine.toggleSound(sound.copy(localFilePath = cached.absolutePath), cached)
+                return
+            }
+        }
+
+        if (!sound.previewUrl.isNullOrBlank()) {
             playerEngine.toggleRemoteStream(
                 sound = sound,
                 streamUrl = sound.previewUrl,
                 loop = sound.source != "radiobrowser"
             )
+            // Cache non-radio remote tracks in the background so subsequent plays are instant & offline-ready
+            if (sound.source != "radiobrowser") {
+                viewModelScope.launch(Dispatchers.IO) {
+                    runCatching { repository.cacheRemoteAudioIfMissing(sound) }
+                }
+            }
         } else {
             val file = repository.prepareSoundFile(sound)
-            playerEngine.toggleSound(sound, file)
+            playerEngine.toggleSound(sound.copy(localFilePath = file.absolutePath), file)
         }
     }
 
@@ -754,13 +592,20 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playQuickPreset(soundIds: List<String>) {
         mixLaunchJob?.cancel()
+        val targetIds = soundIds.take(ExoPlayerMixer.MAX_CONCURRENT_SOUNDS)
         mixLaunchJob = viewModelScope.launch {
             playerEngine.stopAll()
-            soundIds.take(ExoPlayerMixer.MAX_CONCURRENT_SOUNDS).forEach { id ->
-                val sound = allSounds.value.find { it.id == id } ?: repository.getSoundById(id)
-                if (sound != null) {
-                    runCatching { startConfiguredSound(sound) }
+            _loadingSoundIds.value = _loadingSoundIds.value + targetIds
+            try {
+                targetIds.forEach { id ->
+                    val sound = allSounds.value.find { it.id == id } ?: repository.getSoundById(id)
+                    if (sound != null) {
+                        runCatching { startConfiguredSound(sound) }
+                    }
+                    _loadingSoundIds.value = _loadingSoundIds.value - id
                 }
+            } finally {
+                _loadingSoundIds.value = _loadingSoundIds.value - targetIds.toSet()
             }
         }
     }
@@ -802,19 +647,26 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playCustomMix(mix: CustomMix) {
-        val ids = mix.soundIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val ids = SoundRepositoryImpl.decodeCustomMixIds(mix.soundIdsCsv)
+            .take(ExoPlayerMixer.MAX_CONCURRENT_SOUNDS)
         val volumes = mix.volumesCsv.split(",").mapNotNull { it.toFloatOrNull() }
 
         mixLaunchJob?.cancel()
         mixLaunchJob = viewModelScope.launch {
             playerEngine.stopAll()
-            ids.take(ExoPlayerMixer.MAX_CONCURRENT_SOUNDS).forEachIndexed { index, id ->
-                val sound = allSounds.value.find { it.id == id } ?: repository.getSoundById(id)
-                if (sound != null) {
-                    val vol = volumes.getOrElse(index) { sound.defaultVolume }.coerceIn(0f, 1f)
-                    val configured = sound.copy(defaultVolume = vol)
-                    runCatching { startConfiguredSound(configured) }
+            _loadingSoundIds.value = _loadingSoundIds.value + ids
+            try {
+                ids.forEachIndexed { index, id ->
+                    val sound = allSounds.value.find { it.id == id } ?: repository.getSoundById(id)
+                    if (sound != null) {
+                        val vol = volumes.getOrElse(index) { sound.defaultVolume }.coerceIn(0f, 1f)
+                        val configured = sound.copy(defaultVolume = vol)
+                        runCatching { startConfiguredSound(configured) }
+                    }
+                    _loadingSoundIds.value = _loadingSoundIds.value - id
                 }
+            } finally {
+                _loadingSoundIds.value = _loadingSoundIds.value - ids.toSet()
             }
         }
     }
@@ -831,7 +683,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun clearCache() {
+    fun clearCache(onComplete: (() -> Unit)? = null) {
         mixLaunchJob?.cancel()
         searchDebounceJob?.cancel()
         viewModelScope.launch {
@@ -840,37 +692,13 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
             _searchAudioResults.value = emptyList()
             repository.clearCache()
             repository.initializeCatalog()
+            onComplete?.invoke()
         }
     }
 
     override fun onCleared() {
-        val now = System.currentTimeMillis()
-        val pending = activeSessionStarts.values.toList()
-        activeSessionStarts.clear()
-        if (pending.isNotEmpty()) {
-            val ioScope = CoroutineScope(Dispatchers.IO)
-            ioScope.launch {
-                pending.forEach { meta ->
-                    val durationSec = ((now - meta.startedAtMillis) / 1000L).coerceAtLeast(0L)
-                    if (durationSec >= MIN_LOGGED_SESSION_SECONDS) {
-                        repository.recordUsageSession(
-                            UsageSession(
-                                soundId = meta.soundId,
-                                soundName = meta.soundName,
-                                category = meta.category,
-                                startedAtMillis = meta.startedAtMillis,
-                                durationSeconds = durationSec,
-                                completedWithTimer = false
-                            )
-                        )
-                    }
-                }
-            }
-        }
+        // Playback engine, synth, sleep timer, and session persistence are owned by PlaybackSessionManager
+        // so background sleep audio continues smoothly even if the Activity/ViewModel is destroyed.
         super.onCleared()
-        if (synthCreated) {
-            noiseSynthesizer.release()
-        }
-        playerEngine.release()
     }
 }

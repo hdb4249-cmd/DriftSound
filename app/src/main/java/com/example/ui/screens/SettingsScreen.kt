@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.data.preferences.SleepGradientTheme
 import com.example.ui.viewmodel.SoundViewModel
 
@@ -58,6 +59,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     var cacheClearedMessage by remember { mutableStateOf<String?>(null) }
+    var isClearingCache by remember { mutableStateOf(false) }
     val appearance by viewModel.appearanceSettings.collectAsStateWithLifecycle()
 
     Scaffold(
@@ -359,9 +361,14 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.height(12.dp))
 
                         Button(
+                            enabled = !isClearingCache,
                             onClick = {
-                                viewModel.clearCache()
-                                cacheClearedMessage = "Audio cache cleared successfully!"
+                                isClearingCache = true
+                                cacheClearedMessage = null
+                                viewModel.clearCache {
+                                    isClearingCache = false
+                                    cacheClearedMessage = "Audio cache cleared successfully!"
+                                }
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -370,7 +377,7 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.testTag("clear_cache_button")
                         ) {
-                            Text("Clear Audio Cache")
+                            Text(if (isClearingCache) "Clearing Cache..." else "Clear Audio Cache")
                         }
 
                         cacheClearedMessage?.let { msg ->
@@ -455,7 +462,7 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "About DriftSound v1.0",
+                                    text = "About DriftSound v${BuildConfig.VERSION_NAME}",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface

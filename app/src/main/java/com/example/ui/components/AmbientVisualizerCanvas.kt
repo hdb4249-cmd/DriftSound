@@ -42,12 +42,16 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.R
 import com.example.playback.ActiveSoundState
 import kotlinx.coroutines.delay
@@ -228,13 +232,16 @@ fun BreathingCuePill(
     modifier: Modifier = Modifier
 ) {
     var syncedCycleSec by remember { mutableFloatStateOf(0f) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            withFrameNanos { frameNanos ->
-                syncedCycleSec = ((frameNanos / 1_000_000_000.0) % BREATH_CYCLE_SEC).toFloat()
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                withFrameNanos { frameNanos ->
+                    syncedCycleSec = ((frameNanos / 1_000_000_000.0) % BREATH_CYCLE_SEC).toFloat()
+                }
+                delay(50L)
             }
-            delay(50L)
         }
     }
 
@@ -284,13 +291,16 @@ fun CenteredBreathingGuideOverlay(
     modifier: Modifier = Modifier
 ) {
     var syncedCycleSec by remember { mutableFloatStateOf(0f) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            withFrameNanos { frameNanos ->
-                syncedCycleSec = ((frameNanos / 1_000_000_000.0) % BREATH_CYCLE_SEC).toFloat()
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                withFrameNanos { frameNanos ->
+                    syncedCycleSec = ((frameNanos / 1_000_000_000.0) % BREATH_CYCLE_SEC).toFloat()
+                }
+                delay(50L)
             }
-            delay(50L)
         }
     }
 
@@ -353,20 +363,28 @@ fun AmbientVisualizerCanvas(
     scene: VisualScene = VisualScene.AUTO,
     intensity: Float = 0.85f,
     isSynthPlaying: Boolean = false,
-    hideCenterMoon: Boolean = false,
     showBreathingGuide: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var timeSeconds by remember { mutableFloatStateOf(0f) }
     var syncedBreathSeconds by remember { mutableFloatStateOf(0f) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val reusableAuroraPath = remember { Path() }
 
-    LaunchedEffect(Unit) {
-        var startNanos = -1L
-        while (true) {
-            withFrameNanos { frameNanos ->
-                if (startNanos < 0L) startNanos = frameNanos
-                timeSeconds = (frameNanos - startNanos) / 1_000_000_000f
-                syncedBreathSeconds = ((frameNanos / 1_000_000_000.0) % BREATH_CYCLE_SEC).toFloat()
+    LaunchedEffect(lifecycleOwner) {
+        var accumulatedSec = 0f
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var lastNanos = -1L
+            while (true) {
+                withFrameNanos { frameNanos ->
+                    if (lastNanos >= 0L) {
+                        accumulatedSec += ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.25f)
+                        timeSeconds = accumulatedSec
+                    }
+                    lastNanos = frameNanos
+                    syncedBreathSeconds = ((frameNanos / 1_000_000_000.0) % BREATH_CYCLE_SEC).toFloat()
+                }
+                delay(33L)
             }
         }
     }
@@ -441,7 +459,7 @@ fun AmbientVisualizerCanvas(
                 VisualScene.THUNDER -> drawAtmosphericStormScene(w, h, t, particles, alphaScale)
                 VisualScene.CAMPFIRE -> drawCampfireEmbersScene(w, h, t, particles, alphaScale)
                 VisualScene.FOREST -> drawFireflyWoodsScene(w, h, t, particles, alphaScale)
-                VisualScene.AURORA, VisualScene.AUTO -> drawNorthernLightsScene(w, h, t, particles, alphaScale)
+                VisualScene.AURORA, VisualScene.AUTO -> drawNorthernLightsScene(w, h, t, particles, alphaScale, reusableAuroraPath)
             }
         }
 
@@ -600,20 +618,23 @@ private fun DrawScope.drawStarryCometsScene(
         alphaScale = alphaScale
     )
 
-    // Faint drifting stardust motes for quiet depth
+    // Faint drifting stardust motes for quiet depth (layered solid circles avoid per-particle Shader allocation)
     particles.drop(48).take(16).forEachIndexed { idx, p ->
         val mx = ((p.xFrac + t * 0.005f * p.speed) % 1.0f) * w
         val my = h * 0.10f + p.yOffset * h * 0.56f
         val pulse = 0.35f + 0.65f * (0.5f + 0.5f * sin(t * 0.9f + p.phase))
         val tint = if (idx % 2 == 0) Color(0xFFB8A6F5) else Color(0xFF8BE2DC)
+        val center = Offset(mx, my)
+        val r = 12f * p.size
         drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(tint.copy(alpha = 0.16f * pulse * alphaScale), Color.Transparent),
-                center = Offset(mx, my),
-                radius = 12f * p.size
-            ),
-            radius = 12f * p.size,
-            center = Offset(mx, my)
+            color = tint.copy(alpha = 0.05f * pulse * alphaScale),
+            radius = r,
+            center = center
+        )
+        drawCircle(
+            color = tint.copy(alpha = 0.13f * pulse * alphaScale),
+            radius = r * 0.45f,
+            center = center
         )
     }
 
@@ -653,17 +674,14 @@ private fun DrawScope.drawAtmosphericRainScene(
     alphaScale: Float
 ) {
     // Far layer: ultra-fine soft misty rain streaks
+    val farRainColor = Color(0xFF93C5FD).copy(alpha = 0.20f * alphaScale)
     particles.drop(34).take(36).forEach { p ->
         val progress = (p.yOffset + t * (0.48f + p.speed * 0.42f)) % 1.0f
         val x = ((p.xFrac * 1.15f - progress * 0.12f) % 1.0f + 1.0f) % 1.0f * w
         val y = progress * h * 0.86f
         val len = 14f + p.size * 12f
         drawLine(
-            brush = Brush.linearGradient(
-                colors = listOf(Color.Transparent, Color(0xFF93C5FD).copy(alpha = 0.22f * alphaScale)),
-                start = Offset(x + len * 0.16f, y - len),
-                end = Offset(x, y)
-            ),
+            color = farRainColor,
             start = Offset(x + len * 0.16f, y - len),
             end = Offset(x, y),
             strokeWidth = 1.1f,
@@ -672,6 +690,8 @@ private fun DrawScope.drawAtmosphericRainScene(
     }
 
     // Near layer: crisp delicate silver-blue rain streaks + subtle lake ripples
+    val nearRainTailColor = Color(0xFFBAE6FD).copy(alpha = 0.16f * alphaScale)
+    val nearRainHeadColor = Color(0xFFBAE6FD).copy(alpha = 0.40f * alphaScale)
     particles.take(30).forEach { p ->
         val progress = (p.yOffset + t * (0.62f + p.speed * 0.48f)) % 1.0f
         val landY = h * (0.56f + (p.phase / 6.28f) * 0.28f)
@@ -680,13 +700,18 @@ private fun DrawScope.drawAtmosphericRainScene(
         val len = 20f + p.size * 16f
 
         if (progress < 0.88f) {
+            val midX = x + len * 0.08f
+            val midY = y - len * 0.5f
             drawLine(
-                brush = Brush.linearGradient(
-                    colors = listOf(Color.Transparent, Color(0xFFBAE6FD).copy(alpha = 0.42f * alphaScale)),
-                    start = Offset(x + len * 0.16f, y - len),
-                    end = Offset(x, y)
-                ),
+                color = nearRainTailColor,
                 start = Offset(x + len * 0.16f, y - len),
+                end = Offset(midX, midY),
+                strokeWidth = 1.25f,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = nearRainHeadColor,
+                start = Offset(midX, midY),
                 end = Offset(x, y),
                 strokeWidth = 1.55f,
                 cap = StrokeCap.Round
@@ -736,19 +761,20 @@ private fun DrawScope.drawMoonlitOceanScene(
         val shimmer = (0.5f + 0.5f * sin(t * (1.5f + p.speed) + p.phase)).pow(2)
         val halfLen = (10f + depth * 28f) * (0.65f + 0.45f * shimmer)
         val glintColor = if (idx % 3 == 0) Color(0xFFCCFBF1) else Color(0xFFE2E8F0)
+        val alpha = (0.16f + 0.26f * shimmer) * alphaScale
+        val stroke = 1.6f + depth * 1.4f
         drawLine(
-            brush = Brush.horizontalGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    glintColor.copy(alpha = (0.18f + 0.28f * shimmer) * alphaScale),
-                    Color.Transparent
-                ),
-                startX = xCenter - halfLen,
-                endX = xCenter + halfLen
-            ),
+            color = glintColor.copy(alpha = alpha * 0.42f),
             start = Offset(xCenter - halfLen, y),
             end = Offset(xCenter + halfLen, y),
-            strokeWidth = 1.6f + depth * 1.4f,
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = glintColor.copy(alpha = alpha),
+            start = Offset(xCenter - halfLen * 0.48f, y),
+            end = Offset(xCenter + halfLen * 0.48f, y),
+            strokeWidth = stroke,
             cap = StrokeCap.Round
         )
     }
@@ -895,26 +921,25 @@ private fun DrawScope.drawCampfireEmbersScene(
         val fade = (sin(life * PI).toFloat() * (1.0f - life * 0.35f)).coerceIn(0f, 1f)
         val sparkle = 0.65f + 0.35f * sin(t * 5.2f + p.phase)
         val coreR = (1.1f + p.size * 1.45f) * (1.05f - life * 0.45f)
+        val emberCenter = Offset(ex, ey)
 
-        // Soft warm amber glow halo around each floating ember
+        // Layered solid amber glow halos (avoids 44 Shader allocations per frame)
         drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color(0xFFF97316).copy(alpha = 0.40f * fade * sparkle * alphaScale),
-                    Color.Transparent
-                ),
-                center = Offset(ex, ey),
-                radius = coreR * 4.8f
-            ),
-            radius = coreR * 4.8f,
-            center = Offset(ex, ey)
+            color = Color(0xFFF97316).copy(alpha = 0.11f * fade * sparkle * alphaScale),
+            radius = coreR * 4.2f,
+            center = emberCenter
+        )
+        drawCircle(
+            color = Color(0xFFF97316).copy(alpha = 0.28f * fade * sparkle * alphaScale),
+            radius = coreR * 2.1f,
+            center = emberCenter
         )
         // Bright glowing ember pinpoint core
         val emberCore = if (idx % 3 == 0) Color(0xFFFEF3C7) else Color(0xFFFBBF24)
         drawCircle(
             color = emberCore.copy(alpha = 0.92f * fade * sparkle * alphaScale),
             radius = coreR,
-            center = Offset(ex, ey)
+            center = emberCenter
         )
     }
 }
@@ -956,23 +981,21 @@ private fun DrawScope.drawFireflyWoodsScene(
         if (pulse > 0.04f) {
             val haloR = (10f + p.size * 8.5f) * (0.75f + 0.35f * pulse)
             val haloTint = if (idx % 3 == 0) Color(0xFFBEF264) else Color(0xFF86EFAC)
+            val ffCenter = Offset(fx, fy)
             drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        haloTint.copy(alpha = 0.42f * pulse * alphaScale),
-                        Color(0xFF4ADE80).copy(alpha = 0.12f * pulse * alphaScale),
-                        Color.Transparent
-                    ),
-                    center = Offset(fx, fy),
-                    radius = haloR
-                ),
+                color = Color(0xFF4ADE80).copy(alpha = 0.10f * pulse * alphaScale),
                 radius = haloR,
-                center = Offset(fx, fy)
+                center = ffCenter
+            )
+            drawCircle(
+                color = haloTint.copy(alpha = 0.28f * pulse * alphaScale),
+                radius = haloR * 0.48f,
+                center = ffCenter
             )
             drawCircle(
                 color = Color(0xFFFEF9C3).copy(alpha = 0.92f * pulse * alphaScale),
                 radius = 1.6f + p.size * 1.25f,
-                center = Offset(fx, fy)
+                center = ffCenter
             )
         }
     }
@@ -987,7 +1010,8 @@ private fun DrawScope.drawNorthernLightsScene(
     h: Float,
     t: Float,
     particles: List<ParticleSeed>,
-    alphaScale: Float
+    alphaScale: Float,
+    reusableCurtainPath: Path
 ) {
     drawPinprickStarfield(
         w = w,
@@ -1009,22 +1033,21 @@ private fun DrawScope.drawNorthernLightsScene(
         val baseY = h * yFrac
         val curtainHeight = h * (0.14f + idx * 0.025f)
         val breathe = 0.72f + 0.28f * sin(t * 0.55f + idx * 1.8f)
-        val curtainPath = Path().apply {
-            moveTo(0f, baseY + curtainHeight)
-            var x = 0f
-            val step = 18f
-            while (x <= w + step) {
-                val nx = x / w
-                val wave = sin(nx * (2.6f + idx * 0.6f) * PI.toFloat() + t * speed + idx * 1.4f) * (20f + idx * 5f)
-                val ripple = cos(nx * 5.2f * PI.toFloat() - t * speed * 0.5f) * 7f
-                lineTo(x, baseY + wave + ripple)
-                x += step
-            }
-            lineTo(w, baseY + curtainHeight)
-            close()
+        reusableCurtainPath.reset()
+        reusableCurtainPath.moveTo(0f, baseY + curtainHeight)
+        var x = 0f
+        val step = 18f
+        while (x <= w + step) {
+            val nx = x / w
+            val wave = sin(nx * (2.6f + idx * 0.6f) * PI.toFloat() + t * speed + idx * 1.4f) * (20f + idx * 5f)
+            val ripple = cos(nx * 5.2f * PI.toFloat() - t * speed * 0.5f) * 7f
+            reusableCurtainPath.lineTo(x, baseY + wave + ripple)
+            x += step
         }
+        reusableCurtainPath.lineTo(w, baseY + curtainHeight)
+        reusableCurtainPath.close()
         drawPath(
-            path = curtainPath,
+            path = reusableCurtainPath,
             brush = Brush.verticalGradient(
                 colors = listOf(
                     Color.Transparent,
@@ -1163,23 +1186,27 @@ private fun DrawScope.drawFallingComet(
     }
 }
 
-private fun DrawScope.drawCrescentShape(
-    center: Offset,
-    radius: Float,
-    color: Color
-) {
-    val fullMoon = Path().apply {
-        addOval(Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius))
+private class CrescentPathCache {
+    private var cachedRadius: Float = -1f
+    private val fullMoon = Path()
+    private val cutOut = Path()
+    val crescent = Path()
+
+    fun getPathForRadius(radius: Float): Path {
+        if (kotlin.math.abs(radius - cachedRadius) > 0.25f) {
+            cachedRadius = radius
+            fullMoon.reset()
+            fullMoon.addOval(Rect(-radius, -radius, radius, radius))
+            val cutCx = radius * 0.42f
+            val cutCy = -radius * 0.16f
+            val cutR = radius * 0.78f
+            cutOut.reset()
+            cutOut.addOval(Rect(cutCx - cutR, cutCy - cutR, cutCx + cutR, cutCy + cutR))
+            crescent.reset()
+            crescent.op(fullMoon, cutOut, PathOperation.Difference)
+        }
+        return crescent
     }
-    val cutCenter = Offset(center.x + radius * 0.42f, center.y - radius * 0.16f)
-    val cutR = radius * 0.78f
-    val cutOut = Path().apply {
-        addOval(Rect(cutCenter.x - cutR, cutCenter.y - cutR, cutCenter.x + cutR, cutCenter.y + cutR))
-    }
-    val crescent = Path().apply {
-        op(fullMoon, cutOut, PathOperation.Difference)
-    }
-    drawPath(crescent, color = color)
 }
 
 /**
@@ -1191,21 +1218,31 @@ fun CartoonMoonMascot(
     modifier: Modifier = Modifier
 ) {
     var t by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        var start = -1L
-        while (true) {
-            withFrameNanos { nanos ->
-                if (start < 0L) start = nanos
-                t = (nanos - start) / 1_000_000_000f
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val crescentCache = remember { CrescentPathCache() }
+
+    LaunchedEffect(isAudioPlaying, lifecycleOwner) {
+        if (!isAudioPlaying) return@LaunchedEffect
+        var accumulatedSec = t
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var lastNanos = -1L
+            while (true) {
+                withFrameNanos { nanos ->
+                    if (lastNanos >= 0L) {
+                        accumulatedSec += ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.25f)
+                        t = accumulatedSec
+                    }
+                    lastNanos = nanos
+                }
+                delay(33L)
             }
-            delay(32L)
         }
     }
     Canvas(modifier = modifier) {
         val r = minOf(size.width, size.height) * 0.32f
-        val bobY = sin(t * (if (isAudioPlaying) 1.25f else 0.75f)) * 3.5f
+        val bobY = if (isAudioPlaying) sin(t * 1.25f) * 3.5f else 0f
         val center = Offset(size.width * 0.50f, size.height * 0.52f + bobY)
-        val glowPulse = 0.75f + 0.25f * sin(t * 1.4f)
+        val glowPulse = if (isAudioPlaying) 0.75f + 0.25f * sin(t * 1.4f) else 0.85f
 
         // Soft warm moonlight halo
         drawCircle(
@@ -1222,11 +1259,13 @@ fun CartoonMoonMascot(
             center = center
         )
 
-        drawCrescentShape(
-            center = center,
-            radius = r,
-            color = Color(0xFFF3DFC1).copy(alpha = 0.92f)
-        )
+        val crescentPath = crescentCache.getPathForRadius(r)
+        translate(left = center.x, top = center.y) {
+            drawPath(
+                path = crescentPath,
+                color = Color(0xFFF3DFC1).copy(alpha = 0.92f)
+            )
+        }
 
         // Subtle twinkling pinprick stars beside the crescent
         val s1 = 0.40f + 0.60f * (0.5f + 0.5f * sin(t * 1.9f))

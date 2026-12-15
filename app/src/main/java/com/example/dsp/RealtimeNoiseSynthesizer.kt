@@ -4,6 +4,8 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Process
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.log10
@@ -202,14 +204,20 @@ class DspNoiseProcessor(
 
 /**
  * Real-time low-latency streaming AudioTrack DSP synthesizer.
- * Allows dragging High-Pass / Low-Pass frequency sliders and switching noise colors
- * seamlessly without audio glitches or file regeneration.
+ * Uses per-session stop tokens, non-blocking UI shutdown, click-free 10ms fade-out ramps,
+ * and clean transient audio focus pause/resume.
  */
 class RealtimeNoiseSynthesizer {
 
     companion object {
         private const val SAMPLE_RATE = 44100
         private const val CHUNK_SAMPLES = 1024
+        private const val FADEOUT_SAMPLES = 441 // ~10ms anti-click ramp
+    }
+
+    private class SynthSession {
+        val stopRequested = AtomicBoolean(false)
+        val trackRef = AtomicReference<AudioTrack?>(null)
     }
 
     @Volatile var noiseColor: SynthNoiseColor = SynthNoiseColor.PINK
@@ -218,53 +226,46 @@ class RealtimeNoiseSynthesizer {
     @Volatile var volume: Float = 0.75f
     @Volatile var masterFadeMultiplier: Float = 1.0f
 
-    @Volatile private var running = false
-    @Volatile private var activeTrack: AudioTrack? = null
-    private var audioThread: Thread? = null
-    private val lock = Any()
+    private val transientPaused = AtomicBoolean(false)
+    private val currentSessionRef = AtomicReference<SynthSession?>(null)
 
-    fun isRunning(): Boolean = running
-
-    fun start() {
-        synchronized(lock) {
-            if (running) return
-            running = true
-            audioThread = Thread({
-                Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-                runAudioLoop()
-            }, "DriftSound-DSP-Synth").apply {
-                start()
-            }
-        }
+    fun isRunning(): Boolean {
+        val session = currentSessionRef.get()
+        return session != null && !session.stopRequested.get()
     }
 
+    fun setTransientPaused(paused: Boolean) {
+        transientPaused.set(paused)
+    }
+
+    fun start() {
+        val existing = currentSessionRef.get()
+        if (existing != null && !existing.stopRequested.get()) return
+
+        val session = SynthSession()
+        val previous = currentSessionRef.getAndSet(session)
+        previous?.stopRequested?.set(true)
+
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+            runAudioLoop(session)
+        }, "DriftSound-DSP-Synth").start()
+    }
+
+    /**
+     * Signals the active audio session to fade out cleanly and stop without blocking the caller
+     * (safe to invoke directly from the Main/UI thread).
+     */
     fun stop() {
-        val threadToJoin: Thread?
-        val trackToUnblock: AudioTrack?
-        synchronized(lock) {
-            if (!running && audioThread == null) return
-            running = false
-            threadToJoin = audioThread
-            audioThread = null
-            trackToUnblock = activeTrack
-        }
-        // Unblock any in-flight AudioTrack.write() immediately so the UI thread never stalls
-        try {
-            trackToUnblock?.pause()
-            trackToUnblock?.flush()
-        } catch (_: Exception) {
-        }
-        try {
-            threadToJoin?.join(200)
-        } catch (_: InterruptedException) {
-        }
+        val session = currentSessionRef.getAndSet(null) ?: return
+        session.stopRequested.set(true)
     }
 
     fun release() {
         stop()
     }
 
-    private fun runAudioLoop() {
+    private fun runAudioLoop(session: SynthSession) {
         val minBuf = AudioTrack.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_OUT_MONO,
@@ -292,18 +293,48 @@ class RealtimeNoiseSynthesizer {
                 .build()
 
             if (track.state != AudioTrack.STATE_INITIALIZED) {
-                running = false
                 return
             }
 
-            activeTrack = track
+            session.trackRef.set(track)
+            if (session.stopRequested.get()) {
+                return
+            }
             track.play()
 
             val processor = DspNoiseProcessor(sampleRate = SAMPLE_RATE.toDouble())
             val floatBuf = FloatArray(CHUNK_SAMPLES)
             val shortBuf = ShortArray(CHUNK_SAMPLES)
+            var wasPaused = false
 
-            while (running) {
+            while (!session.stopRequested.get()) {
+                if (transientPaused.get()) {
+                    if (!wasPaused) {
+                        // Gentle 10ms fade-out before pausing on transient focus loss
+                        writeFadeOutChunk(track, processor, floatBuf, shortBuf)
+                        try {
+                            track.pause()
+                            track.flush()
+                        } catch (_: Exception) {
+                        }
+                        processor.reset()
+                        wasPaused = true
+                    }
+                    try {
+                        Thread.sleep(40L)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                    continue
+                } else if (wasPaused) {
+                    wasPaused = false
+                    try {
+                        track.play()
+                    } catch (_: Exception) {
+                        break
+                    }
+                }
+
                 val effectiveGain = (volume * masterFadeMultiplier).coerceIn(0f, 1f)
                 processor.processBlock(
                     output = floatBuf,
@@ -320,11 +351,16 @@ class RealtimeNoiseSynthesizer {
                     break
                 }
             }
+
+            // Click-free ~10ms linear fade-out before stopping the AudioTrack
+            if (!wasPaused && track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                writeFadeOutChunk(track, processor, floatBuf, shortBuf)
+            }
         } catch (_: Exception) {
             // Ensure audio errors never crash the app
         } finally {
-            running = false
-            activeTrack = null
+            currentSessionRef.compareAndSet(session, null)
+            session.trackRef.compareAndSet(track, null)
             try {
                 track?.pause()
                 track?.flush()
@@ -332,6 +368,30 @@ class RealtimeNoiseSynthesizer {
                 track?.release()
             } catch (_: Exception) {
             }
+        }
+    }
+
+    private fun writeFadeOutChunk(
+        track: AudioTrack,
+        processor: DspNoiseProcessor,
+        floatBuf: FloatArray,
+        shortBuf: ShortArray
+    ) {
+        try {
+            val effectiveGain = (volume * masterFadeMultiplier).coerceIn(0f, 1f)
+            processor.processBlock(
+                output = floatBuf,
+                color = noiseColor,
+                targetHpfHz = highPassHz,
+                targetLpfHz = lowPassHz,
+                targetGain = effectiveGain
+            )
+            for (i in 0 until FADEOUT_SAMPLES) {
+                val ramp = 1.0f - (i.toFloat() / FADEOUT_SAMPLES.toFloat())
+                shortBuf[i] = (floatBuf[i] * ramp * 32767.0f).toInt().coerceIn(-32768, 32767).toShort()
+            }
+            track.write(shortBuf, 0, FADEOUT_SAMPLES)
+        } catch (_: Exception) {
         }
     }
 }

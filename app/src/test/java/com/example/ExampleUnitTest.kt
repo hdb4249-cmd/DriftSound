@@ -160,37 +160,6 @@ class ExampleUnitTest {
         val ov = moshi.adapter(com.example.data.network.OpenverseAudioResponse::class.java).fromJson(openverseJson)
         assertEquals("Soft Rainy Piano", ov?.results?.firstOrNull()?.title)
 
-        val deezerJson = """
-            {
-              "data": [
-                {
-                  "id": 3135556,
-                  "title": "Midnight Nocturne",
-                  "preview": "https://cdns-preview.dzcdn.net/stream/sample.mp3",
-                  "artist": { "name": "Calm Keys" },
-                  "album": { "title": "Dreamscapes", "cover_medium": "https://e-cdns.dzcdn.net/cover.jpg" }
-                }
-              ]
-            }
-        """.trimIndent()
-        val dz = moshi.adapter(com.example.data.network.DeezerSearchResponse::class.java).fromJson(deezerJson)
-        assertEquals("Calm Keys", dz?.data?.firstOrNull()?.artist?.name)
-
-        val itunesJson = """
-            {
-              "results": [
-                {
-                  "trackId": 42,
-                  "trackName": "Moonlight Lullaby",
-                  "artistName": "Harpist",
-                  "previewUrl": "https://audio-ssl.itunes.apple.com/sample.m4a"
-                }
-              ]
-            }
-        """.trimIndent()
-        val itunes = moshi.adapter(com.example.data.network.ITunesSearchResponse::class.java).fromJson(itunesJson)
-        assertEquals("Moonlight Lullaby", itunes?.results?.firstOrNull()?.trackName)
-
         val radioJson = """
             {
               "stationuuid": "abc-123",
@@ -218,13 +187,12 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `encoded api endpoints decode accurately`() {
-        assertEquals("https://commons.wikimedia.org/", AudioNetworkClient.decodeEndpoint(AudioNetworkClient.EP_MEDIA_ARCHIVE))
-        assertEquals("https://api.openverse.org/", AudioNetworkClient.decodeEndpoint(AudioNetworkClient.EP_OPEN_CATALOG))
-        assertEquals("https://archive.org/", AudioNetworkClient.decodeEndpoint(AudioNetworkClient.EP_PUBLIC_VAULT))
-        assertEquals("https://api.deezer.com/", AudioNetworkClient.decodeEndpoint(AudioNetworkClient.EP_TRACK_FEED_A))
-        assertEquals("https://itunes.apple.com/", AudioNetworkClient.decodeEndpoint(AudioNetworkClient.EP_TRACK_FEED_B))
-        assertEquals("https://de1.api.radio-browser.info/", AudioNetworkClient.decodeEndpoint(AudioNetworkClient.EP_STREAM_DIR))
+    fun `api endpoints and radio browser mirrors use valid https urls`() {
+        assertEquals("https://commons.wikimedia.org/", AudioNetworkClient.WIKIMEDIA_BASE_URL)
+        assertEquals("https://api.openverse.org/", AudioNetworkClient.OPENVERSE_BASE_URL)
+        assertEquals("https://archive.org/", AudioNetworkClient.ARCHIVE_BASE_URL)
+        assertTrue(AudioNetworkClient.RADIO_BROWSER_MIRRORS.size >= 3)
+        assertTrue(AudioNetworkClient.RADIO_BROWSER_MIRRORS.all { it.startsWith("https://") && it.endsWith("/") })
     }
 
     @Test
@@ -583,5 +551,64 @@ class ExampleUnitTest {
         )
         assertEquals(listOf("inst_slow_piano", "ia_sleep_01", "ov_rain_99"), protectedIds)
         assertTrue(SoundRepositoryImpl.extractProtectedSoundIds(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun `overlapping concurrent mix sessions merge intervals without double counting rest time`() {
+        val now = 1_765_400_000_000L
+        val start = now - 3_600_000L
+        // 3 sounds played concurrently over the same 30-minute window (plus 5m tail on track 3)
+        val sessions = listOf(
+            UsageSession(1, "rain", "Gentle Rain", "Rain", startedAtMillis = start, durationSeconds = 1800L),
+            UsageSession(2, "fire", "Campfire", "Campfire", startedAtMillis = start + 60_000L, durationSeconds = 1740L),
+            UsageSession(3, "piano", "Slow Piano", "Instrumental", startedAtMillis = start + 300_000L, durationSeconds = 1800L)
+        )
+        val summary = SleepStatsCalculator.buildWeeklySummary(sessions, referenceNowMillis = now)
+        // Union span is [start, start + 300s + 1800s] = 2100s (35m), NOT 1800 + 1740 + 1800 = 5340s
+        assertEquals(2100L, summary.totalSeconds)
+        assertEquals(2100L, summary.days.last().totalSeconds)
+        assertEquals(3, summary.totalSessions)
+    }
+
+    @Test
+    fun `sleep audio quality filter allows heavy rain and march rain without false positives`() {
+        assertTrue(
+            SleepAudioQualityFilter.isSoothingForSleep(
+                title = "Heavy Rain on Tin Roof",
+                tagsOrMeta = "nature rain sleep",
+                durationSeconds = 420.0
+            )
+        )
+        assertTrue(
+            SleepAudioQualityFilter.isSoothingForSleep(
+                title = "Soft Rain in March Evening",
+                tagsOrMeta = "nature rain calm",
+                durationSeconds = 360.0
+            )
+        )
+        assertFalse(
+            SleepAudioQualityFilter.isSoothingForSleep(
+                title = "Military March Brass Band",
+                tagsOrMeta = "parade brass",
+                durationSeconds = 300.0
+            )
+        )
+    }
+
+    @Test
+    fun `lucene sanitizer strips syntax operators and custom mix json encoding preserves commas`() {
+        assertEquals(
+            "Rain 2025 Soft Calm Wind",
+            SoundRepositoryImpl.sanitizeLuceneQuery("Rain (2025): Soft + Calm / Wind? \"~*\"")
+        )
+
+        val idsWithComma = listOf("ia_rain,storm_01", "inst_slow_piano", "wm_wind_2")
+        val encoded = SoundRepositoryImpl.encodeCustomMixIds(idsWithComma)
+        assertTrue(encoded.startsWith("["))
+        assertEquals(idsWithComma, SoundRepositoryImpl.decodeCustomMixIds(encoded))
+        assertEquals(
+            listOf("legacy_a", "legacy_b"),
+            SoundRepositoryImpl.decodeCustomMixIds("legacy_a, legacy_b")
+        )
     }
 }

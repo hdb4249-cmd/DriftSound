@@ -54,6 +54,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -67,14 +68,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.data.preferences.SleepAppearanceSettings
 import com.example.data.preferences.SleepGradientTheme
 import com.example.playback.ActiveSoundState
@@ -86,6 +92,61 @@ import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+val LocalSleepAppearance = compositionLocalOf { SleepAppearanceSettings() }
+
+fun computeWarmEyeCareAlpha(warmEyeCareTint: Float): Float {
+    return (warmEyeCareTint * 0.28f).coerceIn(0f, 0.22f)
+}
+
+/**
+ * Software night-dim scrim calibrated to complement hardware [WindowManager.LayoutParams.screenBrightness].
+ * Hardware backlight handles 100% -> 55%; below 55%, a subtle extra scrim ramps smoothly up to 36%
+ * so content stays legible even at 15% without harsh double-dimming.
+ */
+fun computeNightDimScrimAlpha(nightBrightness: Float): Float {
+    return ((0.55f - nightBrightness) / 0.40f * 0.36f).coerceIn(0f, 0.36f)
+}
+
+/**
+ * Rounded dialog container that applies the active Warm Eye-Care tint and calibrated night dim scrim
+ * directly inside the Dialog window so dialogs never flash bright white/blue over a dimmed screen.
+ */
+@Composable
+fun EyeCareDialogCard(
+    modifier: Modifier = Modifier,
+    appearance: SleepAppearanceSettings = LocalSleepAppearance.current,
+    shape: Shape = RoundedCornerShape(24.dp),
+    elevation: Dp = 8.dp,
+    content: @Composable () -> Unit
+) {
+    val warmAlpha = computeWarmEyeCareAlpha(appearance.warmEyeCareTint)
+    val dimAlpha = computeNightDimScrimAlpha(appearance.nightBrightness)
+    Card(
+        modifier = modifier,
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = elevation)
+    ) {
+        Box {
+            content()
+            if (warmAlpha > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(Color(0xFFFF7A00).copy(alpha = warmAlpha))
+                )
+            }
+            if (dimAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(Color.Black.copy(alpha = dimAlpha))
+                )
+            }
+        }
+    }
+}
 
 private data class GradientPaletteColors(
     val orb1: Color,
@@ -142,15 +203,23 @@ fun AnimatedSleepGradientBackground(
     }
 
     var phaseSeconds by remember { mutableFloatStateOf(0f) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(Unit) {
-        var startNanos = -1L
-        while (true) {
-            withFrameNanos { nanos ->
-                if (startNanos < 0L) startNanos = nanos
-                phaseSeconds = (nanos - startNanos) / 1_000_000_000f
+    LaunchedEffect(lifecycleOwner) {
+        var accumulatedSeconds = 0f
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var lastNanos = -1L
+            while (true) {
+                withFrameNanos { nanos ->
+                    if (lastNanos >= 0L) {
+                        val deltaSec = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.25f)
+                        accumulatedSeconds += deltaSec
+                        phaseSeconds = accumulatedSeconds
+                    }
+                    lastNanos = nanos
+                }
+                delay(40L)
             }
-            delay(40L)
         }
     }
 
@@ -262,25 +331,37 @@ fun BedsideSleepModeOverlay(
         var isMinimalChrome by remember { mutableStateOf(false) }
         var driftPhase by remember { mutableFloatStateOf(0f) }
 
-        LaunchedEffect(visible) {
+        val lifecycleOwner = LocalLifecycleOwner.current
+
+        LaunchedEffect(visible, lifecycleOwner) {
             if (visible) {
                 isMinimalChrome = false
                 showControlsDrawer = false
             }
-            while (visible) {
-                nowMillis = System.currentTimeMillis()
-                delay(15_000L)
+            if (!visible) return@LaunchedEffect
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    nowMillis = System.currentTimeMillis()
+                    delay(15_000L)
+                }
             }
         }
 
-        LaunchedEffect(visible) {
-            var startNanos = -1L
-            while (visible) {
-                withFrameNanos { nanos ->
-                    if (startNanos < 0L) startNanos = nanos
-                    driftPhase = (nanos - startNanos) / 1_000_000_000f
+        LaunchedEffect(visible, lifecycleOwner) {
+            if (!visible) return@LaunchedEffect
+            var accumulatedSec = 0f
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                var lastNanos = -1L
+                while (true) {
+                    withFrameNanos { nanos ->
+                        if (lastNanos >= 0L) {
+                            accumulatedSec += ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 1f)
+                            driftPhase = accumulatedSec
+                        }
+                        lastNanos = nanos
+                    }
+                    delay(500L)
                 }
-                delay(500L)
             }
         }
 
@@ -330,7 +411,6 @@ fun BedsideSleepModeOverlay(
                 scene = selectedScene,
                 intensity = (visualIntensity * 0.82f).coerceIn(0.22f, 0.90f),
                 isSynthPlaying = isSynthPlaying,
-                hideCenterMoon = true,
                 showBreathingGuide = breathingGuideEnabled,
                 modifier = Modifier.fillMaxSize()
             )
@@ -769,9 +849,9 @@ fun NightDisplayDialog(
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        Card(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        EyeCareDialogCard(
+            appearance = appearance,
+            shape = RoundedCornerShape(24.dp)
         ) {
             Column(
                 modifier = Modifier

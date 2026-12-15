@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.CustomMix
+import com.example.data.repository.SoundRepositoryImpl
+import com.example.ui.components.EyeCareDialogCard
 import com.example.ui.viewmodel.SoundViewModel
 
 @Composable
@@ -239,9 +241,7 @@ fun MixerScreen(
 
                                         IconButton(
                                             onClick = { viewModel.toggleSynthPlayback() },
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .size(36.dp)
+                                            modifier = Modifier.minimumInteractiveComponentSize()
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Delete,
@@ -298,9 +298,7 @@ fun MixerScreen(
 
                                         IconButton(
                                             onClick = { viewModel.stopSound(activeState.sound.id) },
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .size(36.dp)
+                                            modifier = Modifier.minimumInteractiveComponentSize()
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Delete,
@@ -403,9 +401,8 @@ fun MixerScreen(
     if (showSaveDialog) {
         var mixNameText by remember { mutableStateOf("") }
         Dialog(onDismissRequest = { showSaveDialog = false }) {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            EyeCareDialogCard(
+                shape = RoundedCornerShape(20.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(20.dp),
@@ -457,7 +454,9 @@ fun CustomMixItemCard(
     onPlayMix: () -> Unit,
     onDeleteMix: () -> Unit
 ) {
-    val soundCount = mix.soundIdsCsv.split(",").count { it.isNotBlank() }
+    val soundCount = remember(mix.soundIdsCsv) {
+        SoundRepositoryImpl.decodeCustomMixIds(mix.soundIdsCsv).size
+    }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),

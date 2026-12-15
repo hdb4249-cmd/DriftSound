@@ -119,9 +119,9 @@ object SleepAudioQualityFilter {
         "lecture", "commercial", "siren", "alarm", "horn", "gunshot", "explosion",
         "ringtone", "jingle", "teaser", "trailer", "preview", "live concert",
         "crowd", "cheering", "applause", "dj ", "bass boosted", "hardcore",
-        "heavy", "scream", "explicit", "official video", "music video", "top 40",
+        "heavy metal", "scream", "explicit", "official video", "music video", "top 40",
         "top40", "hits", "chart", "reggaeton", "salsa", "disco", "funk", "house music",
-        "trance", "rave", "karaoke", "cover song", "sing along", "anthem", "march"
+        "trance", "rave", "cover song", "sing along", "anthem", "military march"
     )
 
     private val POSITIVE_SOOTHING_TERMS: List<String> = listOf(

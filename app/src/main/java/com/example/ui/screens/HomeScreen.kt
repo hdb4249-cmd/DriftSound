@@ -94,8 +94,6 @@ fun HomeScreen(
     onOpenVisuals: () -> Unit,
     onOpenNightDisplay: () -> Unit,
     onOpenStats: () -> Unit = {},
-    onOpenMixer: () -> Unit,
-    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val categories = viewModel.allCategories
@@ -202,7 +200,6 @@ fun HomeScreen(
                                         scene = VisualScene.AUTO,
                                         intensity = 0.72f,
                                         isSynthPlaying = synthState.isPlaying,
-                                        hideCenterMoon = true,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -430,9 +427,7 @@ fun HomeScreen(
                                 )
                                 IconButton(
                                     onClick = { viewModel.clearStatusMessage() },
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .size(32.dp)
+                                    modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Clear,

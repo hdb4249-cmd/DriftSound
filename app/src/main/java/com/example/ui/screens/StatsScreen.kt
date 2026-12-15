@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -44,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,8 +69,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.data.model.UsageSession
+import com.example.ui.components.EyeCareDialogCard
 import com.example.ui.stats.CategoryUsageSummary
 import com.example.ui.stats.DayUsageSummary
 import com.example.ui.stats.SleepStatsCalculator
@@ -90,6 +95,13 @@ fun StatsScreen(
     val recentSessions by viewModel.recentUsageSessions.collectAsStateWithLifecycle()
     val activeMix by viewModel.activeMix.collectAsStateWithLifecycle()
     val synthState by viewModel.synthState.collectAsStateWithLifecycle()
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.refreshStatsWindow()
+        }
+    }
 
     val summary = remember(weeklySessions) {
         SleepStatsCalculator.buildWeeklySummary(weeklySessions)
@@ -341,28 +353,46 @@ fun StatsScreen(
     }
 
     if (showClearDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearDialog = false },
-            title = { Text("Clear Sleep History?") },
-            text = {
-                Text("This permanently removes all logged sleep statistics and sound usage records from this device.")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.clearUsageHistory()
-                        showClearDialog = false
-                    }
+        Dialog(onDismissRequest = { showClearDialog = false }) {
+            EyeCareDialogCard(shape = RoundedCornerShape(22.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(22.dp)
                 ) {
-                    Text("Clear", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
-                    Text("Cancel")
+                    Text(
+                        text = "Clear Sleep History?",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "This permanently removes all logged sleep statistics and sound usage records from this device.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = { showClearDialog = false }) {
+                            Text("Cancel")
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        TextButton(
+                            onClick = {
+                                viewModel.clearUsageHistory()
+                                showClearDialog = false
+                            }
+                        ) {
+                            Text("Clear", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
                 }
             }
-        )
+        }
     }
 }
 
@@ -422,8 +452,12 @@ private fun WeeklyBarChartCard(
         (ceil(maxMinutesRaw / step) * step).coerceAtLeast(10f)
     }
 
+    var chartEntered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        chartEntered = true
+    }
     val barProgress by animateFloatAsState(
-        targetValue = 1f,
+        targetValue = if (chartEntered) 1f else 0f,
         animationSpec = tween(durationMillis = 650),
         label = "bar_chart_anim"
     )

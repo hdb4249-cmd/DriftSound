@@ -10,12 +10,15 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 
 object PlaybackControlBus {
+    @Volatile
     var onStopAllRequested: (() -> Unit)? = null
 }
 
@@ -24,21 +27,90 @@ class PlaybackService : Service() {
     companion object {
         private const val CHANNEL_ID = "driftsound_playback_channel"
         private const val NOTIFICATION_ID = 1001
+        private const val MIN_NOTIFY_INTERVAL_MS = 450L
+        private const val DEFAULT_WAKELOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L
+
         const val ACTION_UPDATE = "com.example.playback.ACTION_UPDATE"
         const val ACTION_STOP_ALL = "com.example.playback.ACTION_STOP_ALL"
         const val EXTRA_SOUND_SUMMARY = "extra_sound_summary"
         const val EXTRA_ACTIVE_COUNT = "extra_active_count"
+        const val EXTRA_HOLD_WAKELOCK = "extra_hold_wakelock"
 
-        fun updateNotification(context: Context, activeCount: Int, summary: String) {
+        @Volatile
+        private var runningInstance: PlaybackService? = null
+
+        @Volatile
+        private var lastActiveCount: Int = 0
+
+        @Volatile
+        private var lastSummary: String = ""
+
+        @Volatile
+        private var lastHoldWakeLock: Boolean = false
+
+        @Volatile
+        private var lastNotifyElapsedMs: Long = 0L
+
+        fun updateNotification(
+            context: Context,
+            activeCount: Int,
+            summary: String,
+            holdWakeLock: Boolean = false
+        ) {
             try {
                 if (activeCount <= 0) {
+                    lastActiveCount = 0
+                    lastSummary = ""
+                    lastHoldWakeLock = false
+                    runningInstance?.releaseWakeLock()
                     context.stopService(Intent(context, PlaybackService::class.java))
                     return
                 }
+
+                val normalizedSummary = summary.takeIf { it.isNotBlank() } ?: "Playing ambient sleep mix"
+                val service = runningInstance
+                val now = SystemClock.elapsedRealtime()
+
+                // Deduplicate identical state updates
+                if (service != null &&
+                    activeCount == lastActiveCount &&
+                    normalizedSummary == lastSummary &&
+                    holdWakeLock == lastHoldWakeLock
+                ) {
+                    return
+                }
+
+                // If the foreground service is already running, update notification in-place
+                // without repeatedly calling startForegroundService()
+                if (service != null) {
+                    val countChanged = activeCount != lastActiveCount
+                    val wakeChanged = holdWakeLock != lastHoldWakeLock
+                    if (wakeChanged) {
+                        service.syncWakeLock(holdWakeLock)
+                    }
+                    if (!countChanged && (now - lastNotifyElapsedMs) < MIN_NOTIFY_INTERVAL_MS) {
+                        lastSummary = normalizedSummary
+                        lastHoldWakeLock = holdWakeLock
+                        return
+                    }
+                    lastActiveCount = activeCount
+                    lastSummary = normalizedSummary
+                    lastHoldWakeLock = holdWakeLock
+                    lastNotifyElapsedMs = now
+                    service.updateNotificationInPlace(activeCount, normalizedSummary)
+                    return
+                }
+
+                lastActiveCount = activeCount
+                lastSummary = normalizedSummary
+                lastHoldWakeLock = holdWakeLock
+                lastNotifyElapsedMs = now
+
                 val intent = Intent(context, PlaybackService::class.java).apply {
                     action = ACTION_UPDATE
                     putExtra(EXTRA_ACTIVE_COUNT, activeCount)
-                    putExtra(EXTRA_SOUND_SUMMARY, summary)
+                    putExtra(EXTRA_SOUND_SUMMARY, normalizedSummary)
+                    putExtra(EXTRA_HOLD_WAKELOCK, holdWakeLock)
                 }
                 ContextCompat.startForegroundService(context, intent)
             } catch (_: Exception) {
@@ -47,14 +119,18 @@ class PlaybackService : Service() {
         }
     }
 
+    private var wakeLock: PowerManager.WakeLock? = null
+
     override fun onCreate() {
         super.onCreate()
+        runningInstance = this
         createNotificationChannel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP_ALL) {
             PlaybackControlBus.onStopAllRequested?.invoke()
+            releaseWakeLock()
             stopForegroundCompat()
             stopSelf()
             return START_NOT_STICKY
@@ -63,13 +139,17 @@ class PlaybackService : Service() {
         val count = intent?.getIntExtra(EXTRA_ACTIVE_COUNT, 1) ?: 1
         val summary = intent?.getStringExtra(EXTRA_SOUND_SUMMARY)?.takeIf { it.isNotBlank() }
             ?: "Playing ambient sleep mix"
+        val holdWakeLock = intent?.getBooleanExtra(EXTRA_HOLD_WAKELOCK, false) ?: false
 
         val notification = buildNotification(count, summary)
         startForegroundCompat(notification)
 
         if (count <= 0) {
+            releaseWakeLock()
             stopForegroundCompat()
             stopSelf()
+        } else {
+            syncWakeLock(holdWakeLock)
         }
 
         return START_NOT_STICKY
@@ -79,9 +159,65 @@ class PlaybackService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         PlaybackControlBus.onStopAllRequested?.invoke()
+        releaseWakeLock()
         stopForegroundCompat()
         stopSelf()
         super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        releaseWakeLock()
+        if (runningInstance === this) {
+            runningInstance = null
+        }
+        lastActiveCount = 0
+        lastSummary = ""
+        lastHoldWakeLock = false
+        super.onDestroy()
+    }
+
+    private fun updateNotificationInPlace(activeCount: Int, summary: String) {
+        try {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager?.notify(NOTIFICATION_ID, buildNotification(activeCount, summary))
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun syncWakeLock(shouldHold: Boolean) {
+        if (shouldHold) {
+            acquireWakeLock()
+        } else {
+            releaseWakeLock()
+        }
+    }
+
+    private fun acquireWakeLock() {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            val existing = wakeLock
+            if (existing != null && existing.isHeld) return
+            val lock = existing ?: pm.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "DriftSound:PlaybackWakeLock"
+            ).apply {
+                setReferenceCounted(false)
+                wakeLock = this
+            }
+            lock.acquire(DEFAULT_WAKELOCK_TIMEOUT_MS)
+        } catch (_: Exception) {
+        }
+    }
+
+    internal fun releaseWakeLock() {
+        try {
+            wakeLock?.let { lock ->
+                if (lock.isHeld) {
+                    lock.release()
+                }
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun startForegroundCompat(notification: Notification) {

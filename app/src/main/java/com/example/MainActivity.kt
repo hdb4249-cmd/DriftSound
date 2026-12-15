@@ -36,6 +36,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,8 +61,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ui.components.AnimatedSleepGradientBackground
 import com.example.ui.components.BedsideSleepModeOverlay
+import com.example.ui.components.LocalSleepAppearance
 import com.example.ui.components.NightDisplayDialog
 import com.example.ui.components.SleepTimerDialog
+import com.example.ui.components.computeNightDimScrimAlpha
+import com.example.ui.components.computeWarmEyeCareAlpha
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MixerScreen
 import com.example.ui.screens.SettingsScreen
@@ -157,7 +161,7 @@ fun DriftSoundApp(viewModel: SoundViewModel) {
         params.screenBrightness = if (appearance.nightBrightness >= 0.98f) {
             WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         } else {
-            appearance.nightBrightness.coerceIn(0.05f, 1.0f)
+            appearance.nightBrightness.coerceIn(0.08f, 1.0f)
         }
         window.attributes = params
     }
@@ -195,6 +199,7 @@ fun DriftSoundApp(viewModel: SoundViewModel) {
 
     val anyAudioActive = activeMix.isNotEmpty() || synthState.isPlaying
 
+    CompositionLocalProvider(LocalSleepAppearance provides appearance) {
     Box(modifier = Modifier.fillMaxSize()) {
         // Pure OLED black + optional soothing animated gradient backdrop across the whole app
         AnimatedSleepGradientBackground(
@@ -258,9 +263,7 @@ fun DriftSoundApp(viewModel: SoundViewModel) {
                         viewModel = viewModel,
                         onOpenVisuals = { navigateToTab(NavRoute.Visuals.route) },
                         onOpenNightDisplay = { showNightDisplayDialog = true },
-                        onOpenStats = openStats,
-                        onOpenMixer = { navigateToTab(NavRoute.Mixer.route) },
-                        onOpenSettings = { navigateToTab(NavRoute.Settings.route) }
+                        onOpenStats = openStats
                     )
                 }
 
@@ -320,7 +323,7 @@ fun DriftSoundApp(viewModel: SoundViewModel) {
         )
 
         // Global non-blocking Warm Eye-Care Blue-Light Filter Overlay
-        val warmAlpha = (appearance.warmEyeCareTint * 0.28f).coerceIn(0f, 0.22f)
+        val warmAlpha = computeWarmEyeCareAlpha(appearance.warmEyeCareTint)
         if (warmAlpha > 0.005f) {
             Box(
                 modifier = Modifier
@@ -329,8 +332,8 @@ fun DriftSoundApp(viewModel: SoundViewModel) {
             )
         }
 
-        // Global non-blocking Night Brightness Dimmer Overlay (visual dim across all screens)
-        val dimAlpha = ((1.0f - appearance.nightBrightness) * 0.72f).coerceIn(0f, 0.72f)
+        // Calibrated software dim scrim (supplements hardware brightness only below 55% to prevent double-dimming)
+        val dimAlpha = computeNightDimScrimAlpha(appearance.nightBrightness)
         if (dimAlpha > 0.01f) {
             Box(
                 modifier = Modifier
@@ -360,5 +363,6 @@ fun DriftSoundApp(viewModel: SoundViewModel) {
             onCancelTimer = { viewModel.cancelSleepTimer() },
             onDismiss = { showSleepTimerDialog = false }
         )
+    }
     }
 }

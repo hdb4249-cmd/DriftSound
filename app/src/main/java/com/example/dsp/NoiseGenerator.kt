@@ -1,17 +1,20 @@
 package com.example.dsp
 
 import android.content.Context
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Semaphore
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
@@ -53,8 +56,10 @@ object NoiseGenerator {
     private const val EXPECTED_WAV_BYTES = WAV_HEADER_BYTES + (SAMPLE_RATE * DURATION_SECONDS * CHANNELS * 2L)
 
     private const val CACHE_PREFIX = "dsp_v4_stereo_"
+    private const val STREAM_CHUNK_FRAMES = 4096 // 16KB per chunk (4096 frames * 4 bytes)
 
     private val typeLocks = ConcurrentHashMap<NoiseType, Any>()
+    private val renderPermits = Semaphore(2, true)
 
     fun getOrGenerateNoiseFile(context: Context, type: NoiseType): File {
         val lock = typeLocks.computeIfAbsent(type) { Any() }
@@ -80,24 +85,18 @@ object NoiseGenerator {
                 if (legacy.exists()) legacy.delete()
             }
 
-            val (left, right) = renderStereoFrames(type, DURATION_SECONDS)
-            val totalFrames = left.size
-
-            val pcmData = ByteArray(totalFrames * CHANNELS * 2)
-            var idx = 0
-            for (i in 0 until totalFrames) {
-                val lSample = (left[i].coerceIn(-0.96f, 0.96f) * 32767.0f).toInt().coerceIn(-32768, 32767)
-                val rSample = (right[i].coerceIn(-0.96f, 0.96f) * 32767.0f).toInt().coerceIn(-32768, 32767)
-                pcmData[idx++] = (lSample and 0xFF).toByte()
-                pcmData[idx++] = ((lSample shr 8) and 0xFF).toByte()
-                pcmData[idx++] = (rSample and 0xFF).toByte()
-                pcmData[idx++] = ((rSample shr 8) and 0xFF).toByte()
-            }
-
-            // Write atomically via temp file and verify WAV integrity before exposing final path
             val tempFile = File(dir, "$fileName.tmp")
             if (tempFile.exists()) tempFile.delete()
-            writeStereoWavHeaderAndData(tempFile, pcmData, SAMPLE_RATE)
+
+            // Cap concurrent full-length WAV renders to avoid memory spikes on low-RAM devices
+            renderPermits.acquire()
+            try {
+                val (left, right, totalFrames) = renderStereoInPlace(type, DURATION_SECONDS)
+                writeStereoWavStreaming(tempFile, left, right, totalFrames, SAMPLE_RATE)
+            } finally {
+                renderPermits.release()
+            }
+
             if (!isValidStereoWavFile(tempFile)) {
                 tempFile.delete()
                 throw IllegalStateException("Generated WAV failed integrity validation for $type")
@@ -244,6 +243,14 @@ object NoiseGenerator {
         type: NoiseType,
         durationSeconds: Int = DURATION_SECONDS
     ): Pair<FloatArray, FloatArray> {
+        val (left, right, totalFrames) = renderStereoInPlace(type, durationSeconds)
+        return Pair(left.copyOf(totalFrames), right.copyOf(totalFrames))
+    }
+
+    private fun renderStereoInPlace(
+        type: NoiseType,
+        durationSeconds: Int
+    ): Triple<FloatArray, FloatArray, Int> {
         val totalFrames = SAMPLE_RATE * durationSeconds
         val crossfade = CROSSFADE_SAMPLES.coerceAtMost(totalFrames / 4)
         val rawFrames = totalFrames + crossfade
@@ -284,7 +291,7 @@ object NoiseGenerator {
             right[i] = right[i] * fadeIn + right[totalFrames + i] * fadeOut
         }
 
-        // Gentle peak normalization + soft-knee tanh limiting for consistent, warm, non-clipping audio
+        // Gentle peak normalization + soft-knee tanh limiting in-place to minimize peak heap
         var peak = 0.001f
         for (i in 0 until totalFrames) {
             val al = abs(left[i])
@@ -294,15 +301,13 @@ object NoiseGenerator {
         }
         val gain = (0.78f / peak).coerceAtMost(1.8f)
 
-        val outL = FloatArray(totalFrames)
-        val outR = FloatArray(totalFrames)
         for (i in 0 until totalFrames) {
             val sl = left[i] * gain
             val sr = right[i] * gain
-            outL[i] = if (sl.isFinite()) (tanh(sl * 0.92).toFloat() / 0.92f).coerceIn(-0.96f, 0.96f) else 0f
-            outR[i] = if (sr.isFinite()) (tanh(sr * 0.92).toFloat() / 0.92f).coerceIn(-0.96f, 0.96f) else 0f
+            left[i] = if (sl.isFinite()) (tanh(sl * 0.92).toFloat() / 0.92f).coerceIn(-0.96f, 0.96f) else 0f
+            right[i] = if (sr.isFinite()) (tanh(sr * 0.92).toFloat() / 0.92f).coerceIn(-0.96f, 0.96f) else 0f
         }
-        return Pair(outL, outR)
+        return Triple(left, right, totalFrames)
     }
 
     private fun applyDcBlocker(buf: FloatArray) {
@@ -494,12 +499,13 @@ object NoiseGenerator {
         var panR = 0.4f
         val total = left.size
         // 2 soft distant rolling rumbles spaced peacefully far apart inside the 32s stereo bed
-        val rollStarts = setOf(SAMPLE_RATE * 5, SAMPLE_RATE * 19)
+        val rollStart1 = SAMPLE_RATE * 5
+        val rollStart2 = SAMPLE_RATE * 19
 
         for (i in left.indices) {
-            if (i in rollStarts) {
+            if (i == rollStart1 || i == rollStart2) {
                 env = 0.90f
-                if (i == SAMPLE_RATE * 5) { panL = 0.72f; panR = 0.38f } else { panL = 0.40f; panR = 0.72f }
+                if (i == rollStart1) { panL = 0.72f; panR = 0.38f } else { panL = 0.40f; panR = 0.72f }
             }
             left[i] *= 0.62f
             right[i] *= 0.62f
@@ -795,7 +801,7 @@ object NoiseGenerator {
         val releaseSamples = (0.45 * SAMPLE_RATE).toInt()
         for (p in plucks) {
             val exactPeriod = SAMPLE_RATE.toDouble() / p.freqHz
-            val period = exactPeriod.toInt().coerceIn(20, 2000)
+            val period = exactPeriod.roundToInt().coerceIn(20, 2000)
             val ring = FloatArray(period)
             // Soft thumb-plucked nylon excitation with strict DC-mean removal and circular smoothing
             var smooth = 0f
@@ -1066,8 +1072,7 @@ object NoiseGenerator {
         val pan: Float
     )
 
-    internal fun writeStereoWavHeaderAndData(file: File, pcmData: ByteArray, sampleRate: Int) {
-        val totalAudioLen = pcmData.size.toLong()
+    private fun buildStereoWavHeader(totalAudioLen: Long, sampleRate: Int): ByteArray {
         val totalDataLen = totalAudioLen + 36
         val byteRate = sampleRate * CHANNELS * 2
 
@@ -1116,7 +1121,43 @@ object NoiseGenerator {
         header[41] = ((totalAudioLen shr 8) and 0xff).toByte()
         header[42] = ((totalAudioLen shr 16) and 0xff).toByte()
         header[43] = ((totalAudioLen shr 24) and 0xff).toByte()
+        return header
+    }
 
+    private fun writeStereoWavStreaming(
+        file: File,
+        left: FloatArray,
+        right: FloatArray,
+        totalFrames: Int,
+        sampleRate: Int
+    ) {
+        val totalAudioLen = totalFrames.toLong() * CHANNELS * 2L
+        val header = buildStereoWavHeader(totalAudioLen, sampleRate)
+        val chunk = ByteArray(STREAM_CHUNK_FRAMES * CHANNELS * 2)
+
+        BufferedOutputStream(FileOutputStream(file), chunk.size).use { out ->
+            out.write(header)
+            var frameIdx = 0
+            while (frameIdx < totalFrames) {
+                val framesInChunk = minOf(STREAM_CHUNK_FRAMES, totalFrames - frameIdx)
+                var outPos = 0
+                for (i in 0 until framesInChunk) {
+                    val idx = frameIdx + i
+                    val lSample = (left[idx].coerceIn(-0.96f, 0.96f) * 32767.0f).toInt().coerceIn(-32768, 32767)
+                    val rSample = (right[idx].coerceIn(-0.96f, 0.96f) * 32767.0f).toInt().coerceIn(-32768, 32767)
+                    chunk[outPos++] = (lSample and 0xFF).toByte()
+                    chunk[outPos++] = ((lSample shr 8) and 0xFF).toByte()
+                    chunk[outPos++] = (rSample and 0xFF).toByte()
+                    chunk[outPos++] = ((rSample shr 8) and 0xFF).toByte()
+                }
+                out.write(chunk, 0, outPos)
+                frameIdx += framesInChunk
+            }
+        }
+    }
+
+    internal fun writeStereoWavHeaderAndData(file: File, pcmData: ByteArray, sampleRate: Int) {
+        val header = buildStereoWavHeader(pcmData.size.toLong(), sampleRate)
         FileOutputStream(file).use { out ->
             out.write(header)
             out.write(pcmData)

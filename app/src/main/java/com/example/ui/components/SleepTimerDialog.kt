@@ -48,10 +48,9 @@ fun SleepTimerDialog(
     var startOledSleepModeWithTimer by remember { mutableStateOf(showSleepModeOption) }
 
     Dialog(onDismissRequest = onDismiss) {
-        Card(
+        EyeCareDialogCard(
             shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
+            elevation = 10.dp
         ) {
             Column(
                 modifier = Modifier

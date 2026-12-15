@@ -24,6 +24,7 @@ interface SoundPlayerEngine {
     fun cancelSleepTimer()
     fun setExternalSynthStatus(isActive: Boolean, description: String?)
     fun setOnExternalStopAll(callback: (() -> Unit)?)
+    fun setOnTransientPauseChanged(callback: ((Boolean) -> Unit)?)
     fun setOnSleepTimerFinished(callback: (() -> Unit)?)
     fun setOnPlaybackError(callback: ((SoundEntity) -> Unit)?)
     fun release()

@@ -9,17 +9,11 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 
 val OutfitFontFamily = FontFamily(
-  Font(R.font.outfit, FontWeight.Normal),
-  Font(R.font.outfit, FontWeight.Medium),
-  Font(R.font.outfit, FontWeight.SemiBold),
-  Font(R.font.outfit, FontWeight.Bold)
+  Font(R.font.outfit, FontWeight.Normal)
 )
 
 val PlusJakartaFontFamily = FontFamily(
-  Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-  Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-  Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-  Font(R.font.plus_jakarta_sans, FontWeight.Bold)
+  Font(R.font.plus_jakarta_sans, FontWeight.Normal)
 )
 
 val Typography =

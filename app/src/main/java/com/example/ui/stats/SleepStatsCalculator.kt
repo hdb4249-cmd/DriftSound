@@ -46,7 +46,7 @@ object SleepStatsCalculator {
         val dayBuckets = dayStarts.mapIndexed { idx, startMs ->
             val endMs = if (idx < dayStarts.lastIndex) dayStarts[idx + 1] else Long.MAX_VALUE
             val daySessions = sessions.filter { it.startedAtMillis in startMs until endMs }
-            val totalSec = daySessions.sumOf { it.durationSeconds.coerceAtLeast(0L) }
+            val totalSec = computeMergedDurationSeconds(daySessions)
             val topSound = daySessions
                 .groupBy { it.soundName }
                 .maxByOrNull { (_, list) -> list.sumOf { it.durationSeconds } }
@@ -64,17 +64,19 @@ object SleepStatsCalculator {
 
         val weekStart = dayStarts.firstOrNull() ?: 0L
         val weekSessions = sessions.filter { it.startedAtMillis >= weekStart }
-        val totalSeconds = weekSessions.sumOf { it.durationSeconds.coerceAtLeast(0L) }
+        val totalSeconds = computeMergedDurationSeconds(weekSessions)
+        val rawCategoryTotalSeconds = weekSessions.sumOf { it.durationSeconds.coerceAtLeast(0L) }
 
-        val categories = if (totalSeconds > 0L) {
+        val categories = if (rawCategoryTotalSeconds > 0L) {
             weekSessions
                 .groupBy { it.category.ifBlank { "Ambient" } }
                 .map { (cat, list) ->
-                    val catSeconds = list.sumOf { it.durationSeconds.coerceAtLeast(0L) }
+                    val catSeconds = computeMergedDurationSeconds(list)
+                    val rawCatSeconds = list.sumOf { it.durationSeconds.coerceAtLeast(0L) }
                     CategoryUsageSummary(
                         category = cat,
                         totalSeconds = catSeconds,
-                        fraction = (catSeconds.toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
+                        fraction = (rawCatSeconds.toFloat() / rawCategoryTotalSeconds.toFloat()).coerceIn(0f, 1f)
                     )
                 }
                 .sortedByDescending { it.totalSeconds }
@@ -90,6 +92,38 @@ object SleepStatsCalculator {
             timerCompletedCount = weekSessions.count { it.completedWithTimer },
             topCategory = categories.firstOrNull()?.category
         )
+    }
+
+    /**
+     * Merges overlapping [startedAtMillis, startedAtMillis + durationSeconds * 1000] intervals
+     * so layered multi-sound mixes report actual wall-clock rest time instead of double-counting.
+     */
+    fun computeMergedDurationSeconds(sessions: List<UsageSession>): Long {
+        val intervals = sessions
+            .mapNotNull { session ->
+                val dur = session.durationSeconds.coerceAtLeast(0L)
+                if (dur <= 0L) null else session.startedAtMillis to (session.startedAtMillis + dur * 1000L)
+            }
+            .sortedBy { it.first }
+
+        if (intervals.isEmpty()) return 0L
+
+        var mergedMillis = 0L
+        var curStart = intervals[0].first
+        var curEnd = intervals[0].second
+
+        for (i in 1 until intervals.size) {
+            val (nextStart, nextEnd) = intervals[i]
+            if (nextStart <= curEnd) {
+                if (nextEnd > curEnd) curEnd = nextEnd
+            } else {
+                mergedMillis += (curEnd - curStart)
+                curStart = nextStart
+                curEnd = nextEnd
+            }
+        }
+        mergedMillis += (curEnd - curStart)
+        return mergedMillis / 1000L
     }
 
     fun formatDurationHuman(totalSeconds: Long): String {

@@ -7,7 +7,6 @@ import com.example.data.model.SoundEntity
 import com.example.data.model.SynthPreset
 import com.example.data.model.UsageSession
 import com.example.data.network.AudioNetworkClient
-import com.example.data.network.VisualBackdrop
 import com.example.dsp.NoiseGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -32,10 +31,11 @@ interface SoundRepository {
     suspend fun fetchCuratedSuggestions(): List<SoundEntity>
     suspend fun searchGlobalAudio(query: String): List<SoundEntity>
     suspend fun fetchGlobalAmbientSounds(query: String): List<SoundEntity>
-    suspend fun fetchVisualBackdrops(themeQuery: String): List<VisualBackdrop>
     suspend fun saveSound(sound: SoundEntity)
     suspend fun toggleFavorite(sound: SoundEntity)
     suspend fun toggleFavorite(soundId: String, isFavorite: Boolean)
+    suspend fun getValidCachedFile(sound: SoundEntity): File?
+    suspend fun cacheRemoteAudioIfMissing(sound: SoundEntity): File?
     suspend fun prepareSoundFile(sound: SoundEntity): File
     suspend fun invalidateCachedAudio(sound: SoundEntity)
     suspend fun saveCustomMix(name: String, activeSounds: List<Pair<SoundEntity, Float>>)
@@ -90,6 +90,75 @@ class SoundRepositoryImpl(
                 }
         }
 
+        private val LUCENE_SPECIAL_CHARS_REGEX = Regex("[+\\-&|!(){}\\[\\]^\"~*?:\\\\/]")
+
+        /**
+         * Strips Lucene query syntax operators so arbitrary user searches cannot trigger
+         * 400 Bad Request syntax errors on Internet Archive.
+         */
+        internal fun sanitizeLuceneQuery(rawQuery: String): String {
+            return rawQuery
+                .replace(LUCENE_SPECIAL_CHARS_REGEX, " ")
+                .replace(WHITESPACE_REGEX, " ")
+                .trim()
+                .ifEmpty { "soothing sleep ambient" }
+        }
+
+        /**
+         * Encodes sound IDs as a JSON string array so IDs containing commas or spaces never
+         * corrupt saved mixes while remaining backwards-compatible with legacy CSV rows.
+         */
+        internal fun encodeCustomMixIds(ids: List<String>): String {
+            val escaped = ids.map { id ->
+                val safe = id.replace("\\", "\\\\").replace("\"", "\\\"")
+                "\"$safe\""
+            }
+            return "[${escaped.joinToString(",")}]"
+        }
+
+        /**
+         * Decodes sound IDs from either the JSON string-array format or legacy comma-separated CSV.
+         */
+        internal fun decodeCustomMixIds(stored: String): List<String> {
+            val trimmed = stored.trim()
+            if (trimmed.isEmpty()) return emptyList()
+            if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+                val result = mutableListOf<String>()
+                var i = 1
+                val end = trimmed.length - 1
+                while (i < end) {
+                    while (i < end && (trimmed[i] == ' ' || trimmed[i] == ',')) i++
+                    if (i >= end) break
+                    if (trimmed[i] == '"') {
+                        i++
+                        val sb = StringBuilder()
+                        while (i < end) {
+                            val c = trimmed[i]
+                            if (c == '\\' && i + 1 < end) {
+                                sb.append(trimmed[i + 1])
+                                i += 2
+                            } else if (c == '"') {
+                                i++
+                                break
+                            } else {
+                                sb.append(c)
+                                i++
+                            }
+                        }
+                        val value = sb.toString().trim()
+                        if (value.isNotEmpty()) result.add(value)
+                    } else {
+                        val nextComma = trimmed.indexOf(',', i).let { if (it == -1 || it > end) end else it }
+                        val value = trimmed.substring(i, nextComma).trim()
+                        if (value.isNotEmpty()) result.add(value)
+                        i = nextComma + 1
+                    }
+                }
+                return result
+            }
+            return trimmed.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        }
+
         /**
          * Parses all unique non-blank sound IDs referenced across saved Custom Mixes so clearing
          * the disk audio cache never orphans saved mixes.
@@ -97,9 +166,7 @@ class SoundRepositoryImpl(
         internal fun extractProtectedSoundIds(mixCsvRows: List<String>): List<String> {
             return mixCsvRows
                 .asSequence()
-                .flatMap { csv -> csv.split(",").asSequence() }
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
+                .flatMap { row -> decodeCustomMixIds(row).asSequence() }
                 .distinct()
                 .toList()
         }
@@ -498,7 +565,7 @@ class SoundRepositoryImpl(
 
                 if (!SleepAudioQualityFilter.isSoothingForSleep(
                         title = rawTitle,
-                        tagsOrMeta = "$artist $query",
+                        tagsOrMeta = artist,
                         durationSeconds = durationSec,
                         minDurationSeconds = MIN_FIELD_RECORDING_SECONDS
                     )
@@ -516,7 +583,7 @@ class SoundRepositoryImpl(
                     previewUrl = url,
                     license = badge,
                     attributionRequired = attrRequired,
-                    attributionText = "Recorded by $artist ($rawLicense) • $query",
+                    attributionText = "Recorded by $artist ($rawLicense)",
                     iconName = inferIconName(category, rawTitle),
                     defaultVolume = 0.75f
                 )
@@ -552,7 +619,7 @@ class SoundRepositoryImpl(
 
                 if (!SleepAudioQualityFilter.isSoothingForSleep(
                         title = title,
-                        tagsOrMeta = "$creator ${item.attribution.orEmpty()} $query",
+                        tagsOrMeta = "$creator ${item.attribution.orEmpty()}",
                         durationSeconds = durationSec,
                         minDurationSeconds = MIN_FULL_TRACK_SECONDS
                     )
@@ -575,7 +642,7 @@ class SoundRepositoryImpl(
                     previewUrl = url,
                     license = badge,
                     attributionRequired = true,
-                    attributionText = (item.attribution ?: "$title by $creator ($licenseStr)") + " • $query",
+                    attributionText = item.attribution ?: "$title by $creator ($licenseStr)",
                     thumbnailUrl = item.thumbnail,
                     iconName = inferIconName(category, title),
                     defaultVolume = 0.75f
@@ -588,7 +655,7 @@ class SoundRepositoryImpl(
 
     private suspend fun fetchInternetArchiveAudio(query: String, maxItems: Int): List<SoundEntity> {
         return try {
-            val sanitized = query.replace("\"", "").trim()
+            val sanitized = sanitizeLuceneQuery(query)
             val lucene = "mediatype:audio AND (format:\"VBR MP3\" OR format:\"Ogg Vorbis\") AND ($sanitized)"
             val searchResp = AudioNetworkClient.archiveService.searchAudioItems(
                 query = lucene,
@@ -637,7 +704,7 @@ class SoundRepositoryImpl(
 
                             if (!SleepAudioQualityFilter.isSoothingForSleep(
                                     title = title,
-                                    tagsOrMeta = "$creator $fileName $query",
+                                    tagsOrMeta = "$creator $fileName",
                                     durationSeconds = durationSec,
                                     minDurationSeconds = MIN_FULL_TRACK_SECONDS
                                 )
@@ -656,7 +723,7 @@ class SoundRepositoryImpl(
                                 previewUrl = streamUrl,
                                 license = badge,
                                 attributionRequired = false,
-                                attributionText = "$title • $creator • $query",
+                                attributionText = "$title • $creator",
                                 iconName = inferIconName(category, title),
                                 defaultVolume = 0.75f
                             )
@@ -684,19 +751,30 @@ class SoundRepositoryImpl(
                 else -> "sleep"
             }
 
-            val byTag = AudioNetworkClient.radioBrowserService.searchStations(
-                tag = sleepTag,
-                limit = limit
-            )
-            val byName = if (query.isNotBlank() && !query.equals(sleepTag, ignoreCase = true)) {
-                AudioNetworkClient.radioBrowserService.searchStations(
-                    name = query,
-                    limit = limit
-                )
-            } else {
-                emptyList()
+            var stations: List<com.example.data.network.RadioStationDto> = emptyList()
+            for (mirrorService in AudioNetworkClient.radioBrowserServices) {
+                val mirrorResult = runCatching {
+                    val byTag = mirrorService.searchStations(
+                        tag = sleepTag,
+                        limit = limit
+                    )
+                    val byName = if (query.isNotBlank() && !query.equals(sleepTag, ignoreCase = true)) {
+                        runCatching {
+                            mirrorService.searchStations(
+                                name = query,
+                                limit = limit
+                            )
+                        }.getOrDefault(emptyList())
+                    } else {
+                        emptyList()
+                    }
+                    (byName + byTag).distinctBy { it.stationUuid ?: it.urlResolved }
+                }.getOrNull()
+                if (!mirrorResult.isNullOrEmpty()) {
+                    stations = mirrorResult
+                    break
+                }
             }
-            val stations = (byName + byTag).distinctBy { it.stationUuid ?: it.urlResolved }
 
             stations.mapNotNull { station ->
                 val url = station.urlResolved ?: return@mapNotNull null
@@ -756,42 +834,6 @@ class SoundRepositoryImpl(
         }
     }
 
-    override suspend fun fetchVisualBackdrops(themeQuery: String): List<VisualBackdrop> = withContext(Dispatchers.IO) {
-        return@withContext try {
-            val response = AudioNetworkClient.service.searchVisualImages(
-                search = "filetype:bitmap $themeQuery",
-                limit = 8
-            )
-            val pages = response.query?.pages?.values ?: emptyList()
-            pages.mapNotNull { page ->
-                val info = page.imageInfo?.firstOrNull() ?: return@mapNotNull null
-                val mime = info.mime?.lowercase().orEmpty()
-                if (!mime.startsWith("image/") || mime.contains("svg") || mime.contains("tiff")) {
-                    return@mapNotNull null
-                }
-                val imageUrl = (info.thumbUrl ?: info.url)
-                    ?.takeIf { it.startsWith("https://", ignoreCase = true) }
-                    ?: return@mapNotNull null
-                val title = page.title.orEmpty()
-                    .removePrefix("File:")
-                    .substringBeforeLast(".")
-                    .replace('_', ' ')
-                    .trim()
-                val author = info.extMetadata?.artist?.value?.let(::stripHtml)?.ifBlank { "Nature Photography" } ?: "Nature Photography"
-                val license = info.extMetadata?.licenseShortName?.value?.let(::stripHtml)?.ifBlank { "Open License" } ?: "Open License"
-                VisualBackdrop(
-                    id = "backdrop_${page.pageId ?: title.hashCode()}",
-                    title = title.take(60),
-                    imageUrl = imageUrl,
-                    author = author.take(40),
-                    license = license
-                )
-            }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
     override suspend fun toggleFavorite(sound: SoundEntity) {
         withContext(Dispatchers.IO) {
             val targetFav = !sound.isFavorite
@@ -808,6 +850,81 @@ class SoundRepositoryImpl(
         soundDao.setFavorite(soundId, isFavorite)
     }
 
+    override suspend fun getValidCachedFile(sound: SoundEntity): File? = withContext(Dispatchers.IO) {
+        sound.localFilePath?.let { path ->
+            val localFile = File(path)
+            if (isValidAudioFile(localFile)) {
+                return@withContext localFile
+            }
+        }
+        if (sound.source != "generated" && sound.source != "radiobrowser") {
+            val audioDir = File(context.filesDir, "audio_cache")
+            val ext = guessExtension(sound.previewUrl)
+            val targetFile = File(audioDir, "${sound.id}.$ext")
+            if (isValidAudioFile(targetFile)) {
+                soundDao.updateLocalFilePath(sound.id, targetFile.absolutePath)
+                return@withContext targetFile
+            }
+        }
+        null
+    }
+
+    override suspend fun cacheRemoteAudioIfMissing(sound: SoundEntity): File? = withContext(Dispatchers.IO) {
+        if (sound.source == "generated" || sound.source == "radiobrowser") return@withContext null
+        val existing = getValidCachedFile(sound)
+        if (existing != null) return@withContext existing
+        val url = sound.previewUrl?.takeIf { it.isNotBlank() } ?: return@withContext null
+
+        val audioDir = File(context.filesDir, "audio_cache").apply { if (!exists()) mkdirs() }
+        val ext = guessExtension(url)
+        val targetFile = File(audioDir, "${sound.id}.$ext")
+        val tempFile = File(audioDir, "${sound.id}.tmp")
+        try {
+            val request = Request.Builder().url(url).build()
+            var withinLimit = false
+            AudioNetworkClient.okHttpClient.newCall(request).execute().use { response ->
+                val contentType = response.header("Content-Type")?.lowercase().orEmpty()
+                val contentLength = response.body?.contentLength() ?: -1L
+                if (response.isSuccessful && !contentType.contains("text/html") &&
+                    contentLength <= MAX_REMOTE_AUDIO_BYTES
+                ) {
+                    response.body?.byteStream()?.use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            val buffer = ByteArray(8192)
+                            var totalRead = 0L
+                            var exceeded = false
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                totalRead += read
+                                if (totalRead > MAX_REMOTE_AUDIO_BYTES) {
+                                    exceeded = true
+                                    break
+                                }
+                                output.write(buffer, 0, read)
+                            }
+                            withinLimit = !exceeded && totalRead >= 64L
+                        }
+                    }
+                }
+            }
+            if (withinLimit && isValidAudioFile(tempFile)) {
+                if (targetFile.exists()) targetFile.delete()
+                if (!tempFile.renameTo(targetFile)) {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    tempFile.delete()
+                }
+                soundDao.updateLocalFilePath(sound.id, targetFile.absolutePath)
+                return@withContext targetFile
+            } else {
+                tempFile.delete()
+            }
+        } catch (_: Exception) {
+            tempFile.delete()
+        }
+        null
+    }
+
     override suspend fun prepareSoundFile(sound: SoundEntity): File = withContext(Dispatchers.IO) {
         if (sound.source == "generated") {
             val noiseType = NoiseGenerator.resolveNoiseTypeForSoundId(sound.id, sound.category)
@@ -816,69 +933,9 @@ class SoundRepositoryImpl(
             return@withContext generatedFile
         }
 
-        sound.localFilePath?.let { path ->
-            val localFile = File(path)
-            if (isValidAudioFile(localFile)) {
-                return@withContext localFile
-            }
-        }
+        getValidCachedFile(sound)?.let { return@withContext it }
 
-        val audioDir = File(context.filesDir, "audio_cache").apply { if (!exists()) mkdirs() }
-        val ext = guessExtension(sound.previewUrl)
-        val targetFile = File(audioDir, "${sound.id}.$ext")
-
-        if (isValidAudioFile(targetFile)) {
-            soundDao.updateLocalFilePath(sound.id, targetFile.absolutePath)
-            return@withContext targetFile
-        }
-
-        if (!sound.previewUrl.isNullOrBlank()) {
-            val tempFile = File(audioDir, "${sound.id}.tmp")
-            try {
-                val request = Request.Builder().url(sound.previewUrl).build()
-                var withinLimit = false
-                AudioNetworkClient.okHttpClient.newCall(request).execute().use { response ->
-                    val contentType = response.header("Content-Type")?.lowercase().orEmpty()
-                    val contentLength = response.body?.contentLength() ?: -1L
-                    if (response.isSuccessful && !contentType.contains("text/html") &&
-                        contentLength <= MAX_REMOTE_AUDIO_BYTES
-                    ) {
-                        response.body?.byteStream()?.use { input ->
-                            FileOutputStream(tempFile).use { output ->
-                                val buffer = ByteArray(8192)
-                                var totalRead = 0L
-                                var exceeded = false
-                                while (true) {
-                                    val read = input.read(buffer)
-                                    if (read == -1) break
-                                    totalRead += read
-                                    if (totalRead > MAX_REMOTE_AUDIO_BYTES) {
-                                        exceeded = true
-                                        break
-                                    }
-                                    output.write(buffer, 0, read)
-                                }
-                                withinLimit = !exceeded && totalRead >= 64L
-                            }
-                        }
-                    }
-                }
-
-                if (withinLimit && isValidAudioFile(tempFile)) {
-                    if (targetFile.exists()) targetFile.delete()
-                    if (!tempFile.renameTo(targetFile)) {
-                        tempFile.copyTo(targetFile, overwrite = true)
-                        tempFile.delete()
-                    }
-                    soundDao.updateLocalFilePath(sound.id, targetFile.absolutePath)
-                    return@withContext targetFile
-                } else {
-                    tempFile.delete()
-                }
-            } catch (_: Exception) {
-                tempFile.delete()
-            }
-        }
+        cacheRemoteAudioIfMissing(sound)?.let { return@withContext it }
 
         // Category-specific DSP fallback so playback never fails offline
         val fallbackType = NoiseGenerator.resolveNoiseTypeForSoundId(sound.id, sound.category)
@@ -911,7 +968,7 @@ class SoundRepositoryImpl(
         name: String,
         activeSounds: List<Pair<SoundEntity, Float>>
     ) {
-        val soundIds = activeSounds.joinToString(",") { it.first.id }
+        val soundIds = encodeCustomMixIds(activeSounds.map { it.first.id })
         val volumes = activeSounds.joinToString(",") { it.second.toString() }
         val customMix = CustomMix(
             name = name,

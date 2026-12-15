@@ -431,7 +431,6 @@ fun VisualsScreen(
                             IconButton(
                                 onClick = { viewModel.cancelSleepTimer() },
                                 modifier = Modifier
-                                    .size(32.dp)
                                     .minimumInteractiveComponentSize()
                                     .testTag("visuals_cancel_timer_button")
                             ) {

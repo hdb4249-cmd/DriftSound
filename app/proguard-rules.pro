@@ -1,13 +1,12 @@
 # Hardened R8 Obfuscation & Shrinking Rules for DriftSound Release APK/AAB
 
-# Flatten package hierarchy and obfuscate internal classes aggressively
+# Flatten package hierarchy and obfuscate internal classes cleanly
 -repackageclasses 'o'
 -allowaccessmodification
--overloadaggressively
 
-# Strip source file names and line numbers from bytecode
+# Preserve line numbers with generic SourceFile name so crash reports retrace cleanly via mapping.txt
 -renamesourcefileattribute SourceFile
--keepattributes !SourceFile,!LineNumberTable
+-keepattributes SourceFile,LineNumberTable
 
 # Strip all android.util.Log calls in release builds
 -assumenosideeffects class android.util.Log {
