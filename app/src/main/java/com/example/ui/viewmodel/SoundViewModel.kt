@@ -690,22 +690,24 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun clearCache(onComplete: (() -> Unit)? = null) {
+    fun clearCache(onComplete: ((Boolean) -> Unit)? = null) {
         mixLaunchJob?.cancel()
         searchDebounceJob?.cancel()
         activeCacheJobs.values.forEach { it.cancel() }
         activeCacheJobs.clear()
         viewModelScope.launch {
+            var succeeded = false
             try {
                 playerEngine.stopAll()
                 retriedCorruptSoundIds.clear()
                 _searchAudioResults.value = emptyList()
                 repository.clearCache()
                 repository.initializeCatalog()
+                succeeded = true
             } catch (_: Exception) {
                 _statusBannerMessage.value = "Cache reset encountered an error"
             } finally {
-                onComplete?.invoke()
+                onComplete?.invoke(succeeded)
             }
         }
     }

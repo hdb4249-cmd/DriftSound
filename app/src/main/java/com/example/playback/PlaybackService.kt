@@ -84,12 +84,13 @@ class PlaybackService : Service() {
                 val service = runningInstance
                 val now = SystemClock.elapsedRealtime()
 
-                // Deduplicate identical state updates
+                // Deduplicate identical state updates and cancel any stale queued flush
                 if (service != null &&
                     activeCount == lastActiveCount &&
                     normalizedSummary == lastSummary &&
                     holdWakeLock == lastHoldWakeLock
                 ) {
+                    cancelPendingFlush()
                     return
                 }
 

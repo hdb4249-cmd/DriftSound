@@ -164,6 +164,9 @@ class ExoPlayerMixer(
         externalSynthActive = isActive
         externalSynthDescription = description
         if (stateChanged) {
+            if (isActive) {
+                clearTransientFocusOnUserStart()
+            }
             updatePlayingFlagAndFocus()
         }
         if (stateChanged || descChanged) {
@@ -290,9 +293,26 @@ class ExoPlayerMixer(
             isPlaying = true
         )
         _activeMixState.value = updatedMap
+        clearTransientFocusOnUserStart()
         updatePlayingFlagAndFocus()
         syncForegroundService()
         startEnvelopeController(sound.id, player, smoothLoopEdges)
+    }
+
+    private fun clearTransientFocusOnUserStart() {
+        if (!pausedForTransientFocus && focusDuckMultiplier >= 1.0f) return
+        pausedForTransientFocus = false
+        focusDuckMultiplier = 1.0f
+        onTransientPauseChanged?.invoke(false)
+        playerMap.values.forEach { existingPlayer ->
+            try {
+                existingPlayer.play()
+            } catch (_: Exception) {
+            }
+        }
+        syncEffectiveMasterMultiplier()
+        hasAudioFocus = false
+        requestAudioFocusIfNeeded()
     }
 
     /**

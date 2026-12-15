@@ -365,9 +365,13 @@ fun SettingsScreen(
                             onClick = {
                                 isClearingCache = true
                                 cacheClearedMessage = null
-                                viewModel.clearCache {
+                                viewModel.clearCache { succeeded ->
                                     isClearingCache = false
-                                    cacheClearedMessage = "Audio cache cleared successfully!"
+                                    cacheClearedMessage = if (succeeded) {
+                                        "Audio cache cleared successfully!"
+                                    } else {
+                                        "Could not clear audio cache. Please try again."
+                                    }
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
@@ -385,7 +389,11 @@ fun SettingsScreen(
                             Text(
                                 text = msg,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.secondary
+                                color = if (msg.startsWith("Could not")) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.secondary
+                                }
                             )
                         }
                     }

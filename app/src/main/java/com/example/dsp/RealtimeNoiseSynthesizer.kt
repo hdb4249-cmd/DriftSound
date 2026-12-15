@@ -367,8 +367,9 @@ class RealtimeNoiseSynthesizer {
             session.trackRef.compareAndSet(track, null)
             try {
                 if (drainedFadeOut) {
-                    // Let AudioTrack drain the written 10ms fade-out ramp cleanly instead of flushing it away
+                    // Let AudioTrack drain the written 10ms fade-out ramp before native sink teardown
                     track?.stop()
+                    runCatching { Thread.sleep(25L) }
                 } else {
                     track?.pause()
                     track?.flush()
