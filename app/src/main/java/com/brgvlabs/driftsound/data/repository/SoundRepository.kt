@@ -62,6 +62,8 @@ class SoundRepositoryImpl(
     companion object {
         private val HTML_TAG_REGEX = Regex("<[^>]*>")
         private val WHITESPACE_REGEX = Regex("\\s+")
+        private val HOURS_MINUTES_REGEX = Regex("(\\d+)h\\s*(\\d+)m")
+        private val MINUTES_SECONDS_REGEX = Regex("(\\d+)m\\s*(\\d+)s")
         private const val MAX_REMOTE_AUDIO_BYTES = 40L * 1024L * 1024L // 40 MB cap for long-form streaming tracks
         private const val MIN_FULL_TRACK_SECONDS = 90.0
         private const val MIN_FIELD_RECORDING_SECONDS = 60.0
@@ -1123,32 +1125,36 @@ class SoundRepositoryImpl(
     }
 
     private fun guessExtension(url: String?): String {
-        val lower = url?.lowercase().orEmpty()
+        val pathOnly = url?.substringBefore('?')?.substringBefore('#')?.lowercase().orEmpty()
         return when {
-            lower.contains(".ogg") || lower.contains(".oga") -> "ogg"
-            lower.contains(".wav") -> "wav"
-            lower.contains(".flac") -> "flac"
-            lower.contains(".m4a") || lower.contains(".mp4") -> "m4a"
+            pathOnly.endsWith(".ogg") || pathOnly.endsWith(".oga") || pathOnly.contains(".ogg/") -> "ogg"
+            pathOnly.endsWith(".wav") || pathOnly.contains(".wav/") -> "wav"
+            pathOnly.endsWith(".flac") || pathOnly.contains(".flac/") -> "flac"
+            pathOnly.endsWith(".m4a") || pathOnly.endsWith(".mp4") -> "m4a"
             else -> "mp3"
         }
     }
 
     private fun stripHtml(raw: String): String {
         return raw.replace(HTML_TAG_REGEX, " ")
-            .replace("&amp;", "&")
             .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&")
             .replace(WHITESPACE_REGEX, " ")
             .trim()
     }
 
     private fun extractDurationFromLicense(license: String): Double? {
-        val hoursMatch = Regex("(\\d+)h\\s*(\\d+)m").find(license)
+        val hoursMatch = HOURS_MINUTES_REGEX.find(license)
         if (hoursMatch != null) {
             val h = hoursMatch.groupValues[1].toDoubleOrNull() ?: 0.0
             val m = hoursMatch.groupValues[2].toDoubleOrNull() ?: 0.0
             return h * 3600.0 + m * 60.0
         }
-        val minMatch = Regex("(\\d+)m\\s*(\\d+)s").find(license)
+        val minMatch = MINUTES_SECONDS_REGEX.find(license)
         if (minMatch != null) {
             val m = minMatch.groupValues[1].toDoubleOrNull() ?: 0.0
             val s = minMatch.groupValues[2].toDoubleOrNull() ?: 0.0

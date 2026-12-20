@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.brgvlabs.driftsound.BuildConfig
 import com.brgvlabs.driftsound.R
+import com.brgvlabs.driftsound.data.preferences.MAX_WARM_EYE_CARE_TINT
 import com.brgvlabs.driftsound.data.preferences.SleepGradientTheme
 import com.brgvlabs.driftsound.ui.viewmodel.SoundViewModel
 
@@ -216,7 +217,7 @@ fun SettingsScreen(
                             ) {
                                 Text(stringResource(R.string.settings_warm_filter_title), style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    text = stringResource(R.string.label_percent, (appearance.warmEyeCareTint / 0.65f * 100).toInt()),
+                                    text = stringResource(R.string.label_percent, (appearance.warmEyeCareTint / MAX_WARM_EYE_CARE_TINT * 100).toInt()),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.tertiary
                                 )
@@ -224,7 +225,7 @@ fun SettingsScreen(
                             Slider(
                                 value = appearance.warmEyeCareTint,
                                 onValueChange = { viewModel.setWarmEyeCareTint(it) },
-                                valueRange = 0.0f..0.65f,
+                                valueRange = 0.0f..MAX_WARM_EYE_CARE_TINT,
                                 modifier = Modifier.testTag("settings_warm_filter_slider")
                             )
                         }
@@ -239,7 +240,7 @@ fun SettingsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Bedtime,
-                                contentDescription = stringResource(R.string.settings_launch_sleep_mode),
+                                contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))

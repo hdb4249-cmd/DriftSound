@@ -13,18 +13,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -75,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.brgvlabs.driftsound.R
+import com.brgvlabs.driftsound.data.preferences.MAX_WARM_EYE_CARE_TINT
 import com.brgvlabs.driftsound.ui.components.AmbientVisualizerCanvas
 import com.brgvlabs.driftsound.ui.components.AnimatedSleepGradientBackground
 import com.brgvlabs.driftsound.ui.components.CenteredBreathingGuideOverlay
@@ -124,7 +128,7 @@ fun VisualsScreen(
             ) { backdrop ->
                 Image(
                     painter = painterResource(id = backdrop.drawableResId),
-                    contentDescription = backdrop.title,
+                    contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -166,12 +170,14 @@ fun VisualsScreen(
         )
 
         // Foreground Bedside Studio Controls
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val maxBottomCardHeight = maxHeight * 0.65f
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
             Column {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -261,7 +267,7 @@ fun VisualsScreen(
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Air,
-                                contentDescription = stringResource(R.string.cd_breathing_pacer),
+                                contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
                         },
@@ -368,7 +374,7 @@ fun VisualsScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Refresh,
-                                            contentDescription = stringResource(R.string.cd_next_scenic_photo),
+                                            contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(14.dp)
                                         )
@@ -404,7 +410,9 @@ fun VisualsScreen(
 
             // Bottom Bedside Launch Card
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxBottomCardHeight),
                 shape = RoundedCornerShape(26.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
                 colors = CardDefaults.cardColors(
@@ -412,7 +420,9 @@ fun VisualsScreen(
                 )
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     // Linked Sleep Timer Banner
@@ -428,13 +438,9 @@ fun VisualsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val formattedTimer = String.format(Locale.US, "%02d:%02d", m, s)
                             Text(
-                                text = String.format(
-                                    Locale.US,
-                                    "Timer %02d:%02d • Audio & Bedside Sleep end together",
-                                    m,
-                                    s
-                                ),
+                                text = stringResource(R.string.visuals_timer_banner, formattedTimer),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.tertiary,
                                 maxLines = 1,
@@ -475,7 +481,7 @@ fun VisualsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Bedtime,
-                                contentDescription = stringResource(R.string.cd_start_sleep_mode),
+                                contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -502,7 +508,7 @@ fun VisualsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Timer,
-                                contentDescription = stringResource(R.string.cd_configure_sleep_timer),
+                                contentDescription = null,
                                 tint = if (timerSecondsLeft > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -538,7 +544,7 @@ fun VisualsScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Tune,
-                                    contentDescription = stringResource(R.string.cd_tune_effects),
+                                    contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -555,7 +561,9 @@ fun VisualsScreen(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Icon(
                                     imageVector = if (isTuningExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                                    contentDescription = if (isTuningExpanded) "Collapse sliders" else "Expand sliders",
+                                    contentDescription = stringResource(
+                                        if (isTuningExpanded) R.string.cd_collapse_sliders else R.string.cd_expand_sliders
+                                    ),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -569,7 +577,7 @@ fun VisualsScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Stop,
-                                    contentDescription = stringResource(R.string.cd_stop_all_sounds),
+                                    contentDescription = null,
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -578,7 +586,7 @@ fun VisualsScreen(
                             }
                         } else {
                             Text(
-                                text = stringResource(selectedScene.labelResId),
+                                text = stringResource(R.string.visuals_idle_no_audio),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -598,7 +606,7 @@ fun VisualsScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = stringResource(R.string.cd_visual_glow_intensity),
+                                    contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -631,7 +639,7 @@ fun VisualsScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.BrightnessLow,
-                                    contentDescription = stringResource(R.string.cd_night_brightness),
+                                    contentDescription = null,
                                     tint = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -664,7 +672,7 @@ fun VisualsScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Bedtime,
-                                    contentDescription = stringResource(R.string.cd_warm_eyecare_tint),
+                                    contentDescription = null,
                                     tint = MaterialTheme.colorScheme.tertiary,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -677,7 +685,7 @@ fun VisualsScreen(
                                 Slider(
                                     value = appearance.warmEyeCareTint,
                                     onValueChange = { viewModel.setWarmEyeCareTint(it) },
-                                    valueRange = 0.0f..0.65f,
+                                    valueRange = 0.0f..MAX_WARM_EYE_CARE_TINT,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("visuals_warm_tint_slider"),
@@ -687,7 +695,7 @@ fun VisualsScreen(
                                     )
                                 )
                                 Text(
-                                    text = stringResource(R.string.label_percent, (appearance.warmEyeCareTint / 0.65f * 100).toInt()),
+                                    text = stringResource(R.string.label_percent, (appearance.warmEyeCareTint / MAX_WARM_EYE_CARE_TINT * 100).toInt()),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -696,6 +704,7 @@ fun VisualsScreen(
                     }
                 }
             }
+        }
         }
     }
 
@@ -731,7 +740,7 @@ private fun BackgroundModeOption(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = stringResource(R.string.cd_background_mode, label),
+                contentDescription = null,
                 tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f),
                 modifier = Modifier.size(14.dp)
             )

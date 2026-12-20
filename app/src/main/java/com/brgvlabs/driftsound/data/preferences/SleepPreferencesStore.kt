@@ -24,6 +24,8 @@ enum class SleepGradientTheme(val label: String) {
     LUNAR_INDIGO("Lunar Indigo")
 }
 
+const val MAX_WARM_EYE_CARE_TINT = 0.65f
+
 data class SleepAppearanceSettings(
     val oledPureBlack: Boolean = true,
     val nightBrightness: Float = 0.85f,
@@ -54,7 +56,7 @@ class SleepPreferencesStore(private val context: Context) {
             SleepAppearanceSettings(
                 oledPureBlack = prefs[Keys.OLED_PURE_BLACK] ?: true,
                 nightBrightness = (prefs[Keys.NIGHT_BRIGHTNESS] ?: 0.85f).coerceIn(0.15f, 1.0f),
-                warmEyeCareTint = (prefs[Keys.WARM_EYE_CARE_TINT] ?: 0.20f).coerceIn(0.0f, 0.65f),
+                warmEyeCareTint = (prefs[Keys.WARM_EYE_CARE_TINT] ?: 0.20f).coerceIn(0.0f, MAX_WARM_EYE_CARE_TINT),
                 animatedGradientEnabled = prefs[Keys.ANIMATED_GRADIENT] ?: true,
                 gradientTheme = theme
             )
@@ -72,7 +74,7 @@ class SleepPreferencesStore(private val context: Context) {
 
     suspend fun setWarmEyeCareTint(tint: Float) {
         context.sleepSettingsDataStore.edit {
-            it[Keys.WARM_EYE_CARE_TINT] = tint.coerceIn(0.0f, 0.65f)
+            it[Keys.WARM_EYE_CARE_TINT] = tint.coerceIn(0.0f, MAX_WARM_EYE_CARE_TINT)
         }
     }
 

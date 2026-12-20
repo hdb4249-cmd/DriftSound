@@ -248,7 +248,10 @@
     <string name="cd_oled_sleep_mode">OLED Bedside Sleep Mode</string>
     <string name="cd_exit_sleep_mode">Exit Sleep Mode</string>
     <string name="sleep_mode_hint">Tap screen to hide controls • Tap Wake to exit</string>
-    <string name="sleep_mode_fade_pill">Sleep fade %1$s • Exits OLED mode</string>
+    <string name="sleep_mode_tap_to_show">Tap to show controls</string>
+    <string name="sleep_mode_fade_pill">Fades out at %1$s • Exits OLED mode</string>
+    <string name="sleep_mode_hide_panel">Hide Panel</string>
+    <string name="sleep_mode_scene_and_glow">Scene &amp; Glow</string>
     <string name="sleep_mode_scene_title">Visual Scene &amp; Breathing</string>
     <string name="sleep_mode_ambient_glow">Ambient Glow</string>
     <string name="cd_scene_glow_settings">Scene and Glow settings</string>
@@ -293,4 +296,8 @@
     </plurals>
     <string name="visuals_subtitle_synth_syncing">%1$s Synth syncing with %2$s</string>
     <string name="visuals_subtitle_idle">Pick a calming visual, then start Bedside Sleep</string>
+    <string name="visuals_timer_banner">Timer %1$s • Audio &amp; Bedside Sleep end together</string>
+    <string name="visuals_idle_no_audio">No audio playing</string>
+    <string name="cd_collapse_sliders">Collapse sliders</string>
+    <string name="cd_expand_sliders">Expand sliders</string>
 </resources>

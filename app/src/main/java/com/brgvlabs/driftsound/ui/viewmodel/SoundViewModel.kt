@@ -9,6 +9,7 @@ import com.brgvlabs.driftsound.data.model.CustomMix
 import com.brgvlabs.driftsound.data.model.SoundEntity
 import com.brgvlabs.driftsound.data.model.SynthPreset
 import com.brgvlabs.driftsound.data.model.UsageSession
+import com.brgvlabs.driftsound.data.preferences.MAX_WARM_EYE_CARE_TINT
 import com.brgvlabs.driftsound.data.preferences.SleepAppearanceSettings
 import com.brgvlabs.driftsound.data.preferences.SleepGradientTheme
 import com.brgvlabs.driftsound.data.preferences.SleepPreferencesStore
@@ -528,7 +529,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setWarmEyeCareTint(tint: Float) {
-        val clamped = tint.coerceIn(0.0f, 0.65f)
+        val clamped = tint.coerceIn(0.0f, MAX_WARM_EYE_CARE_TINT)
         viewModelScope.launch {
             preferencesStore.setWarmEyeCareTint(clamped)
         }
