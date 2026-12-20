@@ -63,6 +63,14 @@ fun SettingsScreen(
     var cacheClearSucceeded by remember { mutableStateOf<Boolean?>(null) }
     var isClearingCache by remember { mutableStateOf(false) }
     val appearance by viewModel.appearanceSettings.collectAsStateWithLifecycle()
+    val allSounds by viewModel.allSounds.collectAsStateWithLifecycle()
+    val activeMix by viewModel.activeMix.collectAsStateWithLifecycle()
+    val creditedTracks = remember(allSounds, activeMix) {
+        (activeMix.values.map { it.sound } + allSounds)
+            .filter { it.attributionRequired && !it.attributionText.isNullOrBlank() }
+            .distinctBy { it.id }
+            .sortedBy { it.displayName }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -453,6 +461,29 @@ fun SettingsScreen(
                                 title = stringResource(R.string.settings_credit_visual_title),
                                 subtitle = stringResource(R.string.settings_credit_visual_subtitle)
                             )
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(R.string.settings_track_credits_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (creditedTracks.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.settings_track_credits_empty),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                creditedTracks.forEach { track ->
+                                    LicenseCreditItem(
+                                        title = track.displayName,
+                                        subtitle = track.attributionText.orEmpty()
+                                    )
+                                }
+                            }
                         }
                     }
                 }

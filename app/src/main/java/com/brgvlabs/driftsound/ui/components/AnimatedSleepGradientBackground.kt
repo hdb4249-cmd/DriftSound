@@ -454,7 +454,7 @@ fun BedsideSleepModeOverlay(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = selectedScene.label,
+                                    text = stringResource(selectedScene.labelResId),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f)
                                 )
@@ -653,7 +653,7 @@ fun BedsideSleepModeOverlay(
                                             FilterChip(
                                                 selected = selected,
                                                 onClick = { onSelectVisualScene(scene) },
-                                                label = { Text(scene.label, fontSize = 11.sp) },
+                                                label = { Text(stringResource(scene.labelResId), fontSize = 11.sp) },
                                                 colors = FilterChipDefaults.filterChipColors(
                                                     selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
                                                     selectedLabelColor = MaterialTheme.colorScheme.primary

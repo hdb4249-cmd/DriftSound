@@ -1,6 +1,7 @@
 package com.brgvlabs.driftsound.ui.components
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -62,16 +64,16 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
-enum class VisualScene(val label: String, val searchQuery: String) {
-    AUTO("Auto Mix", "aurora night sky"),
-    BREATHING("Breathing 4-7-8", "lavender nebula stars"),
-    SLEEPY_MOON("Starry Sky", "crescent moon starry lake"),
-    RAIN("Night Rain", "misty rain dark lake"),
-    OCEAN("Moonlit Ocean", "moonlit calm midnight ocean"),
-    THUNDER("Night Storm", "midnight storm clouds"),
-    CAMPFIRE("Cozy Fire", "woodland campfire embers"),
-    FOREST("Firefly Woods", "firefly misty pine woods"),
-    AURORA("Northern Lights", "aurora borealis mountain lake")
+enum class VisualScene(@param:StringRes val labelResId: Int, val searchQuery: String) {
+    AUTO(R.string.visual_scene_auto, "aurora night sky"),
+    BREATHING(R.string.visual_scene_breathing, "lavender nebula stars"),
+    SLEEPY_MOON(R.string.visual_scene_sleepy_moon, "crescent moon starry lake"),
+    RAIN(R.string.visual_scene_rain, "misty rain dark lake"),
+    OCEAN(R.string.visual_scene_ocean, "moonlit calm midnight ocean"),
+    THUNDER(R.string.visual_scene_thunder, "midnight storm clouds"),
+    CAMPFIRE(R.string.visual_scene_campfire, "woodland campfire embers"),
+    FOREST(R.string.visual_scene_forest, "firefly misty pine woods"),
+    AURORA(R.string.visual_scene_aurora, "aurora borealis mountain lake")
 }
 
 data class CuratedVisualBackdrop(
@@ -156,10 +158,10 @@ object CuratedVisualBackdrops {
     }
 }
 
-enum class BreathingPhase(val label: String, val cue: String) {
-    INHALE("Inhale", "Breathe in slowly"),
-    HOLD("Hold", "Rest softly"),
-    EXHALE("Exhale", "Release slowly")
+enum class BreathingPhase(@param:StringRes val labelResId: Int, @param:StringRes val cueResId: Int) {
+    INHALE(R.string.breathing_phase_inhale, R.string.breathing_cue_inhale),
+    HOLD(R.string.breathing_phase_hold, R.string.breathing_cue_hold),
+    EXHALE(R.string.breathing_phase_exhale, R.string.breathing_cue_exhale)
 }
 
 data class BreathingCycleState(
@@ -264,8 +266,9 @@ fun BreathingCuePill(
                 drawCircle(color = accent, radius = r)
             }
             Spacer(modifier = Modifier.width(8.dp))
+            val phaseLabel = stringResource(state.phase.labelResId)
             Text(
-                text = "${state.phase.label} • ${state.secondsRemaining}s",
+                text = stringResource(R.string.breathing_phase_seconds, phaseLabel, state.secondsRemaining),
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = FontWeight.SemiBold,
                     fontFeatureSettings = "tnum"
@@ -274,7 +277,7 @@ fun BreathingCuePill(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = state.phase.cue,
+                text = stringResource(state.phase.cueResId),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
             )
@@ -313,7 +316,7 @@ fun CenteredBreathingGuideOverlay(
         modifier = modifier.testTag("centered_breathing_guide")
     ) {
         Text(
-            text = "4-7-8 BREATHING",
+            text = stringResource(R.string.breathing_guide_header),
             style = MaterialTheme.typography.labelSmall.copy(
                 letterSpacing = 1.6.sp,
                 fontWeight = FontWeight.Medium
@@ -323,7 +326,7 @@ fun CenteredBreathingGuideOverlay(
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = state.phase.label,
+            text = stringResource(state.phase.labelResId),
             style = MaterialTheme.typography.headlineMedium.copy(
                 fontWeight = FontWeight.SemiBold
             ),
@@ -331,7 +334,7 @@ fun CenteredBreathingGuideOverlay(
             textAlign = TextAlign.Center
         )
         Text(
-            text = "${state.secondsRemaining}s",
+            text = stringResource(R.string.breathing_seconds, state.secondsRemaining),
             style = MaterialTheme.typography.displaySmall.copy(
                 fontWeight = FontWeight.Light,
                 fontFeatureSettings = "tnum"
@@ -341,7 +344,7 @@ fun CenteredBreathingGuideOverlay(
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = state.phase.cue,
+            text = stringResource(state.phase.cueResId),
             style = MaterialTheme.typography.bodySmall,
             color = Color(0xFFE6E0D8).copy(alpha = 0.80f),
             textAlign = TextAlign.Center

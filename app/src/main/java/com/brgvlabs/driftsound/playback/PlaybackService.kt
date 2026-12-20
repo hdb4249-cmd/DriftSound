@@ -42,6 +42,7 @@ class PlaybackService : MediaSessionService() {
         const val EXTRA_SOUND_SUMMARY = "extra_sound_summary"
         const val EXTRA_ACTIVE_COUNT = "extra_active_count"
         const val EXTRA_HOLD_WAKELOCK = "extra_hold_wakelock"
+        const val EXTRA_IS_PLAYING = "extra_is_playing"
 
         @Volatile
         private var runningInstance: PlaybackService? = null
@@ -54,6 +55,9 @@ class PlaybackService : MediaSessionService() {
 
         @Volatile
         private var lastHoldWakeLock: Boolean = false
+
+        @Volatile
+        private var lastIsPlaying: Boolean = false
 
         @Volatile
         private var lastNotifyElapsedMs: Long = 0L
@@ -80,7 +84,8 @@ class PlaybackService : MediaSessionService() {
             context: Context,
             activeCount: Int,
             summary: String,
-            holdWakeLock: Boolean = false
+            holdWakeLock: Boolean = false,
+            isPlaying: Boolean = activeCount > 0
         ) {
             try {
                 if (activeCount <= 0) {
@@ -88,11 +93,18 @@ class PlaybackService : MediaSessionService() {
                     lastActiveCount = 0
                     lastSummary = ""
                     lastHoldWakeLock = false
-                    runningInstance?.let { service ->
-                        runOnMain {
-                            service.clearSessionAndStop()
+                    lastIsPlaying = false
+                    val service = runningInstance
+                    if (service != null) {
+                        service.isStopping = true
+                        if (runningInstance === service) {
+                            runningInstance = null
                         }
-                    } ?: run {
+                        val stopTargetStartId = service.latestStartId
+                        runOnMain {
+                            service.clearSessionAndStop(stopTargetStartId)
+                        }
+                    } else {
                         context.stopService(Intent(context, PlaybackService::class.java))
                     }
                     return
@@ -101,39 +113,46 @@ class PlaybackService : MediaSessionService() {
                 val defaultSummary = context.getString(R.string.notification_default_summary)
                 val normalizedSummary = summary.takeIf { it.isNotBlank() } ?: defaultSummary
                 val service = runningInstance
+                val activeService = service?.takeIf { !it.isStopping }
                 val now = SystemClock.elapsedRealtime()
 
                 // Deduplicate identical state updates and cancel any stale queued flush
-                if (service != null &&
+                if (activeService != null &&
                     activeCount == lastActiveCount &&
                     normalizedSummary == lastSummary &&
-                    holdWakeLock == lastHoldWakeLock
+                    holdWakeLock == lastHoldWakeLock &&
+                    isPlaying == lastIsPlaying
                 ) {
                     cancelPendingFlush()
                     return
                 }
 
                 // Update running MediaSessionService in-place without repeatedly calling startForegroundService()
-                if (service != null) {
+                if (activeService != null) {
                     val countChanged = activeCount != lastActiveCount
+                    val playStateChanged = isPlaying != lastIsPlaying
                     val wakeChanged = holdWakeLock != lastHoldWakeLock
                     if (wakeChanged) {
-                        service.syncWakeLock(holdWakeLock)
+                        activeService.syncWakeLock(holdWakeLock)
                         lastHoldWakeLock = holdWakeLock
                     }
                     val elapsed = now - lastNotifyElapsedMs
-                    if (!countChanged && elapsed < MIN_NOTIFY_INTERVAL_MS) {
+                    if (!countChanged && !playStateChanged && elapsed < MIN_NOTIFY_INTERVAL_MS) {
                         cancelPendingFlush()
                         val remainingMs = (MIN_NOTIFY_INTERVAL_MS - elapsed).coerceAtLeast(16L)
                         val flush = Runnable {
                             pendingFlushRunnable = null
-                            val activeService = runningInstance ?: return@Runnable
-                            if (lastActiveCount <= 0) return@Runnable
-                            if (normalizedSummary != lastSummary || activeCount != lastActiveCount) {
+                            val currentService = runningInstance ?: return@Runnable
+                            if (currentService.isStopping || lastActiveCount <= 0) return@Runnable
+                            if (normalizedSummary != lastSummary ||
+                                activeCount != lastActiveCount ||
+                                isPlaying != lastIsPlaying
+                            ) {
                                 lastActiveCount = activeCount
                                 lastSummary = normalizedSummary
+                                lastIsPlaying = isPlaying
                                 lastNotifyElapsedMs = SystemClock.elapsedRealtime()
-                                activeService.updateSessionState(activeCount, normalizedSummary)
+                                currentService.updateSessionState(activeCount, normalizedSummary, isPlaying)
                             }
                         }
                         pendingFlushRunnable = flush
@@ -144,9 +163,12 @@ class PlaybackService : MediaSessionService() {
                     lastActiveCount = activeCount
                     lastSummary = normalizedSummary
                     lastHoldWakeLock = holdWakeLock
+                    lastIsPlaying = isPlaying
                     lastNotifyElapsedMs = now
                     runOnMain {
-                        service.updateSessionState(activeCount, normalizedSummary)
+                        if (!activeService.isStopping && lastActiveCount > 0) {
+                            activeService.updateSessionState(activeCount, normalizedSummary, isPlaying)
+                        }
                     }
                     return
                 }
@@ -155,6 +177,7 @@ class PlaybackService : MediaSessionService() {
                 lastActiveCount = activeCount
                 lastSummary = normalizedSummary
                 lastHoldWakeLock = holdWakeLock
+                lastIsPlaying = isPlaying
                 lastNotifyElapsedMs = now
 
                 val intent = Intent(context, PlaybackService::class.java).apply {
@@ -162,6 +185,7 @@ class PlaybackService : MediaSessionService() {
                     putExtra(EXTRA_ACTIVE_COUNT, activeCount)
                     putExtra(EXTRA_SOUND_SUMMARY, normalizedSummary)
                     putExtra(EXTRA_HOLD_WAKELOCK, holdWakeLock)
+                    putExtra(EXTRA_IS_PLAYING, isPlaying)
                 }
                 ContextCompat.startForegroundService(context, intent)
             } catch (_: Exception) {
@@ -170,12 +194,19 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    @Volatile
+    private var isStopping: Boolean = false
+
+    @Volatile
+    private var latestStartId: Int = -1
+
     private var wakeLock: PowerManager.WakeLock? = null
     private var sessionPlayer: AmbientMixSessionPlayer? = null
     private var mediaSession: MediaSession? = null
 
     override fun onCreate() {
         super.onCreate()
+        isStopping = false
         runningInstance = this
         createNotificationChannel()
 
@@ -240,9 +271,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
+
         if (intent?.action == ACTION_STOP_ALL) {
             PlaybackControlBus.onStopAllRequested?.invoke()
-            clearSessionAndStop()
+            clearSessionAndStop(startId, force = true)
             return START_NOT_STICKY
         }
 
@@ -251,14 +284,21 @@ class PlaybackService : MediaSessionService() {
             val summary = intent.getStringExtra(EXTRA_SOUND_SUMMARY)?.takeIf { it.isNotBlank() }
                 ?: getString(R.string.notification_default_summary)
             val holdWakeLock = intent.getBooleanExtra(EXTRA_HOLD_WAKELOCK, false)
+            val isPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, count > 0)
 
             // Guarantee foreground promotion immediately on API 26+ before returning from onStartCommand
             startForegroundCompat(buildNotification(count, summary))
 
             if (count <= 0) {
-                clearSessionAndStop()
+                clearSessionAndStop(startId, force = true)
             } else {
-                updateSessionState(count, summary)
+                isStopping = false
+                runningInstance = this
+                lastActiveCount = count
+                lastSummary = summary
+                lastHoldWakeLock = holdWakeLock
+                lastIsPlaying = isPlaying
+                updateSessionState(count, summary, isPlaying)
                 syncWakeLock(holdWakeLock)
             }
             return START_NOT_STICKY
@@ -268,8 +308,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        PlaybackControlBus.onStopAllRequested?.invoke()
-        clearSessionAndStop()
+        // Keep active overnight sleep audio running when the user clears DriftSound from Recents.
+        // Only tear down the service if nothing is actively playing.
+        if (lastActiveCount <= 0 || isStopping) {
+            clearSessionAndStop(latestStartId, force = true)
+        }
         super.onTaskRemoved(rootIntent)
     }
 
@@ -284,35 +327,50 @@ class PlaybackService : MediaSessionService() {
         sessionPlayer = null
         if (runningInstance === this) {
             runningInstance = null
+            lastActiveCount = 0
+            lastSummary = ""
+            lastHoldWakeLock = false
+            lastIsPlaying = false
         }
-        lastActiveCount = 0
-        lastSummary = ""
-        lastHoldWakeLock = false
         super.onDestroy()
     }
 
-    private fun updateSessionState(activeCount: Int, summary: String) {
+    private fun updateSessionState(activeCount: Int, summary: String, isPlaying: Boolean) {
         val title = getString(R.string.notification_title, activeCount)
         sessionPlayer?.updateMixState(
             count = activeCount,
             title = title,
             summary = summary,
-            playing = true
+            playing = isPlaying
         )
         mediaSession?.let { session ->
             try {
-                onUpdateNotification(session, /* startInForegroundRequired = */ true)
+                // Keep service foregrounded while paused transiently (e.g., phone call) so playback can resume cleanly
+                onUpdateNotification(session, /* startInForegroundRequired = */ activeCount > 0)
             } catch (_: Exception) {
                 updateNotificationInPlace(activeCount, summary)
             }
         }
     }
 
-    internal fun clearSessionAndStop() {
+    internal fun clearSessionAndStop(targetStartId: Int = -1, force: Boolean = false) {
+        if (!force && !isStopping) return
+        isStopping = true
+        if (runningInstance === this) {
+            runningInstance = null
+            lastActiveCount = 0
+            lastSummary = ""
+            lastHoldWakeLock = false
+            lastIsPlaying = false
+        }
         releaseWakeLock()
         sessionPlayer?.clearMixState()
         stopForegroundCompat()
-        stopSelf()
+        if (targetStartId > 0) {
+            stopSelfResult(targetStartId)
+        } else {
+            stopSelf()
+        }
     }
 
     private fun updateNotificationInPlace(activeCount: Int, summary: String) {

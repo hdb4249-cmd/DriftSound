@@ -31,7 +31,7 @@
     public <init>(...);
 }
 -keep @com.squareup.moshi.JsonClass class * { *; }
--keep class **JsonAdapter { *; }
+-keep class com.brgvlabs.driftsound.**JsonAdapter { *; }
 
 # Keep persisted enum names used with valueOf() in DataStore/Room (SleepGradientTheme, SynthNoiseColor, etc.)
 -keepclassmembers enum * {

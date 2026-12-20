@@ -187,15 +187,22 @@ class SoundRepositoryImpl(
                 .ifEmpty { "sound_${soundId.hashCode()}" }
         }
 
+        internal fun isInstrumentalText(lowercaseText: String): Boolean {
+            return "piano" in lowercaseText || "guitar" in lowercaseText ||
+                "harp" in lowercaseText || "flute" in lowercaseText ||
+                "cello" in lowercaseText || "violin" in lowercaseText ||
+                "strings" in lowercaseText || "instrumental" in lowercaseText ||
+                "nocturne" in lowercaseText || "classical" in lowercaseText ||
+                "bowl" in lowercaseText || "tibetan" in lowercaseText ||
+                "acoustic" in lowercaseText || "lullaby" in lowercaseText ||
+                "adagio" in lowercaseText || "largo" in lowercaseText
+        }
+
         internal fun inferCategory(title: String, metadata: String, source: String): String {
             val text = "$title $metadata".lowercase()
             return when {
                 source == "radiobrowser" -> "Live Radio"
-                "piano" in text || "guitar" in text || "harp" in text || "flute" in text ||
-                    "cello" in text || "violin" in text || "strings" in text ||
-                    "instrumental" in text || "nocturne" in text || "classical" in text ||
-                    "bowl" in text || "tibetan" in text || "acoustic" in text ||
-                    "lullaby" in text || "adagio" in text || "largo" in text -> "Instrumental"
+                isInstrumentalText(text) -> "Instrumental"
                 "rain" in text || "drizzle" in text -> "Rain"
                 "ocean" in text || "wave" in text || "sea" in text || "surf" in text -> "Ocean"
                 "thunder" in text || "storm" in text -> "Thunder"
@@ -858,13 +865,7 @@ class SoundRepositoryImpl(
                 ).joinToString(" • ")
 
                 val badge = if (bitrate >= 96) "24/7 Live • ${bitrate}k" else "24/7 Live Stream"
-                val category = if (
-                    "piano" in "$name $tags".lowercase() ||
-                    "instrumental" in "$name $tags".lowercase() ||
-                    "harp" in "$name $tags".lowercase() ||
-                    "guitar" in "$name $tags".lowercase() ||
-                    "flute" in "$name $tags".lowercase()
-                ) {
+                val category = if (isInstrumentalText("$name $tags".lowercase())) {
                     "Instrumental"
                 } else {
                     "Live Radio"

@@ -9,11 +9,19 @@ import androidx.compose.ui.unit.sp
 import com.brgvlabs.driftsound.R
 
 val OutfitFontFamily = FontFamily(
-  Font(R.font.outfit, FontWeight.Normal)
+  Font(R.font.outfit_light, FontWeight.Light),
+  Font(R.font.outfit, FontWeight.Normal),
+  Font(R.font.outfit_medium, FontWeight.Medium),
+  Font(R.font.outfit_semibold, FontWeight.SemiBold),
+  Font(R.font.outfit_bold, FontWeight.Bold),
 )
 
 val PlusJakartaFontFamily = FontFamily(
-  Font(R.font.plus_jakarta_sans, FontWeight.Normal)
+  Font(R.font.plus_jakarta_sans_light, FontWeight.Light),
+  Font(R.font.plus_jakarta_sans, FontWeight.Normal),
+  Font(R.font.plus_jakarta_sans_medium, FontWeight.Medium),
+  Font(R.font.plus_jakarta_sans_semibold, FontWeight.SemiBold),
+  Font(R.font.plus_jakarta_sans_bold, FontWeight.Bold),
 )
 
 val Typography =

@@ -75,6 +75,8 @@
     <string name="badge_live_247">24/7 Live</string>
     <string name="badge_stereo_loop">32s Stereo</string>
     <string name="badge_soothing">Soothing</string>
+    <string name="cd_track_credits">View license and attribution for %1$s</string>
+    <string name="dialog_track_credits_title">Track Credits &amp; License</string>
 
     <!-- Home Screen -->
     <string name="home_preset_piano_rain">Piano &amp; Rain</string>
@@ -186,6 +188,8 @@
     <string name="settings_credit_catalog_subtitle">Curated ambient field recordings, sleep music loops, and calming live audio streams.</string>
     <string name="settings_credit_visual_title">OLED Animated Gradient &amp; Visual Engine</string>
     <string name="settings_credit_visual_subtitle">Pure black sleep backgrounds with slow breathing gradients and subtle atmospheric night-sky visuals.</string>
+    <string name="settings_track_credits_title">Active &amp; Saved Track Credits</string>
+    <string name="settings_track_credits_empty">Individual creator and license credits for online tracks you play or favorite will appear here automatically.</string>
     <string name="cd_about">About</string>
     <string name="settings_about_title">About DriftSound v%1$s</string>
     <string name="settings_about_subtitle">Designed for deep sleep, relaxation, and focus — completely free for all.</string>
@@ -253,4 +257,40 @@
     <string name="sleep_mode_wake">Wake</string>
     <string name="night_dialog_title">Night Display &amp; Dimmer</string>
     <string name="night_dialog_enter_sleep_mode">Enter Bedside Sleep Mode</string>
+
+    <!-- Status Banners -->
+    <string name="status_audio_refreshed">Refreshed audio for %1$s</string>
+    <string name="status_could_not_play">Could not play %1$s — tap again to retry</string>
+    <string name="status_stream_unavailable">Stream unavailable for \"%1$s\" — try another track</string>
+    <string name="status_sleep_safe_results">Sleep-Safe Filter: %1$d soothing long-form &amp; 24/7 sleep tracks</string>
+    <string name="status_offline_fallback">Showing soothing offline soundscapes (connect online for more sleep tracks)</string>
+    <string name="status_cache_reset_error">Cache reset encountered an error</string>
+
+    <!-- Visual Scenes & Breathing Guide -->
+    <string name="visual_scene_auto">Auto Mix</string>
+    <string name="visual_scene_breathing">Breathing 4-7-8</string>
+    <string name="visual_scene_sleepy_moon">Starry Sky</string>
+    <string name="visual_scene_rain">Night Rain</string>
+    <string name="visual_scene_ocean">Moonlit Ocean</string>
+    <string name="visual_scene_thunder">Night Storm</string>
+    <string name="visual_scene_campfire">Cozy Fire</string>
+    <string name="visual_scene_forest">Firefly Woods</string>
+    <string name="visual_scene_aurora">Northern Lights</string>
+    <string name="breathing_guide_header">4-7-8 BREATHING</string>
+    <string name="breathing_phase_inhale">Inhale</string>
+    <string name="breathing_cue_inhale">Breathe in slowly</string>
+    <string name="breathing_phase_hold">Hold</string>
+    <string name="breathing_cue_hold">Rest softly</string>
+    <string name="breathing_phase_exhale">Exhale</string>
+    <string name="breathing_cue_exhale">Release slowly</string>
+    <string name="breathing_phase_seconds">%1$s • %2$ds</string>
+    <string name="breathing_seconds">%1$ds</string>
+    <string name="visuals_subtitle_breathing_active">4-7-8 breathing + %1$s</string>
+    <string name="visuals_subtitle_breathing_idle">Follow the glowing orb to slow your breath</string>
+    <plurals name="visuals_subtitle_sounds_syncing">
+        <item quantity="one">%1$d sound syncing with %2$s</item>
+        <item quantity="other">%1$d sounds syncing with %2$s</item>
+    </plurals>
+    <string name="visuals_subtitle_synth_syncing">%1$s Synth syncing with %2$s</string>
+    <string name="visuals_subtitle_idle">Pick a calming visual, then start Bedside Sleep</string>
 </resources>

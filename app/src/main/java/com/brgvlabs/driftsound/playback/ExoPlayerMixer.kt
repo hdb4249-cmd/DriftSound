@@ -111,13 +111,15 @@ class ExoPlayerMixer(
                     }
                     onTransientPauseChanged?.invoke(true)
                     syncEffectiveMasterMultiplier()
+                    syncForegroundService()
                 }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                     focusDuckMultiplier = 0.25f
                     syncEffectiveMasterMultiplier()
                 }
                 AudioManager.AUDIOFOCUS_GAIN -> {
-                    if (pausedForTransientFocus) {
+                    val wasPaused = pausedForTransientFocus
+                    if (wasPaused) {
                         pausedForTransientFocus = false
                         playerMap.values.forEach { player ->
                             try {
@@ -129,6 +131,9 @@ class ExoPlayerMixer(
                     }
                     focusDuckMultiplier = 1.0f
                     syncEffectiveMasterMultiplier()
+                    if (wasPaused) {
+                        syncForegroundService()
+                    }
                 }
             }
         }
@@ -529,11 +534,13 @@ class ExoPlayerMixer(
         }
         parts.addAll(active.map { it.sound.displayName })
         val needsWakeLock = externalSynthActive || _remainingTimerSeconds.value > 0L
+        val isActivelyPlaying = parts.isNotEmpty() && !pausedForTransientFocus
         PlaybackService.updateNotification(
             context = context,
             activeCount = parts.size,
             summary = parts.joinToString(" • "),
-            holdWakeLock = needsWakeLock
+            holdWakeLock = needsWakeLock,
+            isPlaying = isActivelyPlaying
         )
     }
 

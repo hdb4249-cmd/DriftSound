@@ -24,12 +24,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Apartment
+import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.DirectionsRailway
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Forest
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NightsStay
@@ -49,10 +51,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.brgvlabs.driftsound.R
 import com.brgvlabs.driftsound.data.model.SoundEntity
 
@@ -81,6 +87,8 @@ fun SoundCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    var showAttributionDialog by remember { mutableStateOf(false) }
+    val attributionCredit = sound.attributionText?.takeIf { sound.attributionRequired && it.isNotBlank() }
 
     val cardScale by animateFloatAsState(
         targetValue = if (isPressed) 0.94f else 1.0f,
@@ -250,6 +258,38 @@ fun SoundCard(
                 }
             }
 
+            if (attributionCredit != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = attributionCredit,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { showAttributionDialog = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(28.dp)
+                            .testTag("credit_info_button_${sound.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = stringResource(R.string.cd_track_credits, sound.displayName),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
             // Inline Volume Slider when active
             AnimatedVisibility(visible = isPlaying) {
                 Column(
@@ -295,6 +335,53 @@ fun SoundCard(
             }
         }
     }
+
+    if (showAttributionDialog && attributionCredit != null) {
+        Dialog(onDismissRequest = { showAttributionDialog = false }) {
+            EyeCareDialogCard(shape = RoundedCornerShape(20.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.dialog_track_credits_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = sound.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = sound.license,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = attributionCredit,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = { showAttributionDialog = false }) {
+                            Text(stringResource(R.string.action_close))
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 private fun formatSoundQualityBadge(
@@ -333,6 +420,7 @@ private fun getIconForName(iconName: String, category: String): ImageVector {
         category.equals("City Ambience", ignoreCase = true) || iconName == "apartment" -> Icons.Default.Apartment
         category.equals("Train", ignoreCase = true) || iconName == "directions_railway" -> Icons.Default.DirectionsRailway
         category.equals("Fan", ignoreCase = true) || iconName == "mode_fan" -> Icons.Default.Air
+        iconName == "blur_on" -> Icons.Default.BlurOn
         category.contains("Noise", ignoreCase = true) -> Icons.Default.GraphicEq
         category.equals("Night Crickets", ignoreCase = true) -> Icons.Default.NightsStay
         else -> Icons.Default.Equalizer

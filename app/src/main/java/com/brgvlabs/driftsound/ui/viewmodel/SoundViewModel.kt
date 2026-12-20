@@ -3,6 +3,7 @@ package com.brgvlabs.driftsound.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.brgvlabs.driftsound.R
 import com.brgvlabs.driftsound.data.db.AppDatabase
 import com.brgvlabs.driftsound.data.model.CustomMix
 import com.brgvlabs.driftsound.data.model.SoundEntity
@@ -243,15 +244,24 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }.isSuccess
                     if (recovered) {
-                        _statusBannerMessage.value = "Refreshed audio for ${failedSound.displayName}"
+                        _statusBannerMessage.value = getApplication<Application>().getString(
+                            R.string.status_audio_refreshed,
+                            failedSound.displayName
+                        )
                         return@collect
                     }
                 }
 
                 _statusBannerMessage.value = if (failedSound.source == "generated") {
-                    "Could not play ${failedSound.displayName} — tap again to retry"
+                    getApplication<Application>().getString(
+                        R.string.status_could_not_play,
+                        failedSound.displayName
+                    )
                 } else {
-                    "Stream unavailable for \"${failedSound.displayName}\" — try another track"
+                    getApplication<Application>().getString(
+                        R.string.status_stream_unavailable,
+                        failedSound.displayName
+                    )
                 }
             }
         }
@@ -357,7 +367,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
         searchDebounceJob?.cancel()
         val trimmedQuery = _searchQuery.value.trim()
-        if (next.isEmpty() && trimmedQuery.isBlank()) {
+        if (next.isEmpty() && trimmedQuery.length < 2) {
             _searchAudioResults.value = emptyList()
             _isDiscoveringOnline.value = false
             _statusBannerMessage.value = null
@@ -385,11 +395,11 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         _selectedTags.value = emptySet()
         searchDebounceJob?.cancel()
         val trimmedQuery = _searchQuery.value.trim()
-        if (trimmedQuery.isBlank()) {
+        if (trimmedQuery.length < 2) {
             _searchAudioResults.value = emptyList()
             _isDiscoveringOnline.value = false
             _statusBannerMessage.value = null
-        } else if (trimmedQuery.length >= 2) {
+        } else {
             searchDebounceJob = viewModelScope.launch {
                 delay(280L)
                 executeGlobalAudioSearch(trimmedQuery)
@@ -446,9 +456,12 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         }
         _isDiscoveringOnline.value = false
         _statusBannerMessage.value = if (fetched.isNotEmpty()) {
-            "Sleep-Safe Filter: ${fetched.size} soothing long-form & 24/7 sleep tracks"
+            getApplication<Application>().getString(
+                R.string.status_sleep_safe_results,
+                fetched.size
+            )
         } else {
-            "Showing soothing offline soundscapes (connect online for more sleep tracks)"
+            getApplication<Application>().getString(R.string.status_offline_fallback)
         }
     }
 
@@ -600,7 +613,10 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                 startConfiguredSound(sound)
             } catch (_: Exception) {
                 repository.invalidateCachedAudio(sound)
-                _statusBannerMessage.value = "Could not play ${sound.displayName} — tap again to retry"
+                _statusBannerMessage.value = getApplication<Application>().getString(
+                    R.string.status_could_not_play,
+                    sound.displayName
+                )
             } finally {
                 _loadingSoundIds.value = _loadingSoundIds.value - sound.id
             }
@@ -715,7 +731,9 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                 repository.initializeCatalog()
                 succeeded = true
             } catch (_: Exception) {
-                _statusBannerMessage.value = "Cache reset encountered an error"
+                _statusBannerMessage.value = getApplication<Application>().getString(
+                    R.string.status_cache_reset_error
+                )
             } finally {
                 onComplete?.invoke(succeeded)
             }

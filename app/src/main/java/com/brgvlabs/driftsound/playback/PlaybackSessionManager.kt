@@ -1,6 +1,7 @@
 package com.brgvlabs.driftsound.playback
 
 import android.content.Context
+import android.os.SystemClock
 import com.brgvlabs.driftsound.data.db.AppDatabase
 import com.brgvlabs.driftsound.data.model.SoundEntity
 import com.brgvlabs.driftsound.data.model.UsageSession
@@ -37,6 +38,7 @@ private class ActiveSessionMeta(
     val soundName: String,
     val category: String,
     val startedAtMillis: Long,
+    val startedAtElapsedRealtimeMs: Long,
     val writeMutex: Mutex = Mutex(),
     @Volatile var persistedRowId: Int = 0,
     var lastPersistedDurationSeconds: Long = 0L,
@@ -128,7 +130,8 @@ class PlaybackSessionManager private constructor(appContext: Context) {
 
         playbackScope.launch {
             playerEngine.activeMixState.collect { currentMix ->
-                val now = System.currentTimeMillis()
+                val nowWallMs = System.currentTimeMillis()
+                val nowElapsedMs = SystemClock.elapsedRealtime()
                 val activeIds = currentMix.keys
 
                 val stoppedIds = activeSessionStarts.keys
@@ -136,7 +139,7 @@ class PlaybackSessionManager private constructor(appContext: Context) {
                 val completedByTimer = pendingTimerCompletion
                 stoppedIds.forEach { stoppedId ->
                     activeSessionStarts.remove(stoppedId)?.let { meta ->
-                        persistUsageSession(meta, now, completedByTimer, isFinal = true)
+                        persistUsageSession(meta, nowElapsedMs, completedByTimer, isFinal = true)
                     }
                 }
                 if (activeIds.isEmpty() && !_synthState.value.isPlaying) {
@@ -149,7 +152,8 @@ class PlaybackSessionManager private constructor(appContext: Context) {
                             soundId = state.sound.id,
                             soundName = state.sound.displayName,
                             category = state.sound.category,
-                            startedAtMillis = now
+                            startedAtMillis = nowWallMs,
+                            startedAtElapsedRealtimeMs = nowElapsedMs
                         )
                     }
                 }
@@ -176,9 +180,9 @@ class PlaybackSessionManager private constructor(appContext: Context) {
         sessionCheckpointJob = playbackScope.launch {
             while (activeSessionStarts.isNotEmpty()) {
                 delay(SESSION_CHECKPOINT_INTERVAL_MS)
-                val now = System.currentTimeMillis()
+                val nowElapsedMs = SystemClock.elapsedRealtime()
                 activeSessionStarts.values.toList().forEach { meta ->
-                    persistUsageSession(meta, now, completedWithTimer = false, isFinal = false)
+                    persistUsageSession(meta, nowElapsedMs, completedWithTimer = false, isFinal = false)
                 }
             }
         }
@@ -186,11 +190,11 @@ class PlaybackSessionManager private constructor(appContext: Context) {
 
     private fun persistUsageSession(
         meta: ActiveSessionMeta,
-        endedAtMillis: Long,
+        endedAtElapsedMs: Long,
         completedWithTimer: Boolean,
         isFinal: Boolean
     ) {
-        val durationSec = ((endedAtMillis - meta.startedAtMillis) / 1000L).coerceAtLeast(0L)
+        val durationSec = ((endedAtElapsedMs - meta.startedAtElapsedRealtimeMs) / 1000L).coerceAtLeast(0L)
         if (durationSec < MIN_LOGGED_SESSION_SECONDS) return
         ioScope.launch {
             withContext(NonCancellable) {
@@ -237,14 +241,15 @@ class PlaybackSessionManager private constructor(appContext: Context) {
             soundId = SYNTH_SESSION_ID,
             soundName = nextName,
             category = nextCategory,
-            startedAtMillis = System.currentTimeMillis()
+            startedAtMillis = System.currentTimeMillis(),
+            startedAtElapsedRealtimeMs = SystemClock.elapsedRealtime()
         )
         syncSessionCheckpointLoop()
     }
 
     private fun flushSynthSession(completedWithTimer: Boolean) {
         val meta = activeSessionStarts.remove(SYNTH_SESSION_ID) ?: return
-        persistUsageSession(meta, System.currentTimeMillis(), completedWithTimer, isFinal = true)
+        persistUsageSession(meta, SystemClock.elapsedRealtime(), completedWithTimer, isFinal = true)
         syncSessionCheckpointLoop()
     }
 

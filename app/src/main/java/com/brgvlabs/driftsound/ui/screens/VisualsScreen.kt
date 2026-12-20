@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -183,18 +184,28 @@ fun VisualsScreen(
                             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onBackground
                         )
+                        val sceneLabel = stringResource(selectedScene.labelResId)
                         Text(
                             text = when {
                                 isBreathingActive && anyAudioActive ->
-                                    "4-7-8 breathing + ${selectedScene.label}"
+                                    stringResource(R.string.visuals_subtitle_breathing_active, sceneLabel)
                                 isBreathingActive ->
-                                    "Follow the glowing orb to slow your breath"
+                                    stringResource(R.string.visuals_subtitle_breathing_idle)
                                 activeMix.isNotEmpty() ->
-                                    "${activeMix.size} sound${if (activeMix.size > 1) "s" else ""} syncing with ${selectedScene.label}"
+                                    pluralStringResource(
+                                        R.plurals.visuals_subtitle_sounds_syncing,
+                                        activeMix.size,
+                                        activeMix.size,
+                                        sceneLabel
+                                    )
                                 synthState.isPlaying ->
-                                    "${synthState.noiseColor.label} Synth syncing with ${selectedScene.label}"
+                                    stringResource(
+                                        R.string.visuals_subtitle_synth_syncing,
+                                        synthState.noiseColor.label,
+                                        sceneLabel
+                                    )
                                 else ->
-                                    "Pick a calming visual, then start Bedside Sleep"
+                                    stringResource(R.string.visuals_subtitle_idle)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f),
@@ -283,7 +294,7 @@ fun VisualsScreen(
                             onClick = { viewModel.selectVisualScene(scene) },
                             label = {
                                 Text(
-                                    text = scene.label,
+                                    text = stringResource(scene.labelResId),
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                                 )
                             },
@@ -567,7 +578,7 @@ fun VisualsScreen(
                             }
                         } else {
                             Text(
-                                text = selectedScene.label,
+                                text = stringResource(selectedScene.labelResId),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
