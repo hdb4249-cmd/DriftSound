@@ -531,6 +531,16 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         _isSleepModeActive.value = active
     }
 
+    suspend fun shouldPromptForNotificationPermission(): Boolean {
+        return !preferencesStore.hasShownNotificationPrompt()
+    }
+
+    fun markNotificationPromptShown() {
+        viewModelScope.launch {
+            preferencesStore.markNotificationPromptShown()
+        }
+    }
+
     fun cycleVisualBackdrop() {
         val list = _curatedBackdrops.value
         if (list.size > 1) {

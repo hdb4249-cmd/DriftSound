@@ -58,11 +58,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.brgvlabs.driftsound.R
 import com.brgvlabs.driftsound.data.model.SoundEntity
 
 @Composable
@@ -167,7 +170,9 @@ fun SoundCard(
                     ) {
                         Icon(
                             imageVector = if (sound.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = if (sound.isFavorite) "Remove from favorites" else "Add to favorites",
+                            contentDescription = stringResource(
+                                if (sound.isFavorite) R.string.cd_remove_favorite else R.string.cd_add_favorite
+                            ),
                             tint = if (sound.isFavorite) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
@@ -194,7 +199,10 @@ fun SoundCard(
                         } else {
                             Icon(
                                 imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause ${sound.displayName}" else "Play ${sound.displayName}",
+                                contentDescription = stringResource(
+                                    if (isPlaying) R.string.cd_pause_sound else R.string.cd_play_sound,
+                                    sound.displayName
+                                ),
                                 tint = if (isPlaying) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -219,8 +227,9 @@ fun SoundCard(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            val qualityBadge = remember(sound.source, sound.license) {
-                formatSoundQualityBadge(sound.source, sound.license)
+            val context = LocalContext.current
+            val qualityBadge = remember(context, sound.source, sound.license) {
+                formatSoundQualityBadge(context, sound.source, sound.license)
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -256,13 +265,13 @@ fun SoundCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = "Volume",
+                                contentDescription = stringResource(R.string.label_volume),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "${(currentVolume * 100).toInt()}%",
+                                text = stringResource(R.string.label_percent, (currentVolume * 100).toInt()),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -288,20 +297,24 @@ fun SoundCard(
     }
 }
 
-private fun formatSoundQualityBadge(source: String, license: String): String {
+private fun formatSoundQualityBadge(
+    context: android.content.Context,
+    source: String,
+    license: String
+): String {
     val clean = license.trim()
     return when {
         clean.startsWith("Full Track •", ignoreCase = true) ->
-            clean.substringAfter("•").trim().ifEmpty { "Full Track" }
+            clean.substringAfter("•").trim().ifEmpty { context.getString(R.string.badge_full_track) }
         clean.startsWith("Field Recording •", ignoreCase = true) ->
-            clean.substringAfter("•").trim().ifEmpty { "Field Audio" }
-        clean.startsWith("24/7 Live", ignoreCase = true) -> "24/7 Live"
-        clean.contains("32s Loop", ignoreCase = true) -> "32s Stereo"
-        source == "generated" -> "32s Stereo"
-        source == "radiobrowser" -> "24/7 Live"
-        source == "archive" || source == "openverse" -> "Full Track"
-        source == "wikimedia" -> "Field Audio"
-        else -> "Soothing"
+            clean.substringAfter("•").trim().ifEmpty { context.getString(R.string.badge_field_audio) }
+        clean.startsWith("24/7 Live", ignoreCase = true) -> context.getString(R.string.badge_live_247)
+        clean.contains("32s Loop", ignoreCase = true) -> context.getString(R.string.badge_stereo_loop)
+        source == "generated" -> context.getString(R.string.badge_stereo_loop)
+        source == "radiobrowser" -> context.getString(R.string.badge_live_247)
+        source == "archive" || source == "openverse" -> context.getString(R.string.badge_full_track)
+        source == "wikimedia" -> context.getString(R.string.badge_field_audio)
+        else -> context.getString(R.string.badge_soothing)
     }
 }
 

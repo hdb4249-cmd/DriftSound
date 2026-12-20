@@ -38,7 +38,9 @@ private class ActiveSessionMeta(
     val category: String,
     val startedAtMillis: Long,
     val writeMutex: Mutex = Mutex(),
-    @Volatile var persistedRowId: Int = 0
+    @Volatile var persistedRowId: Int = 0,
+    var lastPersistedDurationSeconds: Long = 0L,
+    var isFinalized: Boolean = false
 )
 
 /**
@@ -134,7 +136,7 @@ class PlaybackSessionManager private constructor(appContext: Context) {
                 val completedByTimer = pendingTimerCompletion
                 stoppedIds.forEach { stoppedId ->
                     activeSessionStarts.remove(stoppedId)?.let { meta ->
-                        persistUsageSession(meta, now, completedByTimer)
+                        persistUsageSession(meta, now, completedByTimer, isFinal = true)
                     }
                 }
                 if (activeIds.isEmpty() && !_synthState.value.isPlaying) {
@@ -176,7 +178,7 @@ class PlaybackSessionManager private constructor(appContext: Context) {
                 delay(SESSION_CHECKPOINT_INTERVAL_MS)
                 val now = System.currentTimeMillis()
                 activeSessionStarts.values.toList().forEach { meta ->
-                    persistUsageSession(meta, now, completedWithTimer = false)
+                    persistUsageSession(meta, now, completedWithTimer = false, isFinal = false)
                 }
             }
         }
@@ -185,13 +187,18 @@ class PlaybackSessionManager private constructor(appContext: Context) {
     private fun persistUsageSession(
         meta: ActiveSessionMeta,
         endedAtMillis: Long,
-        completedWithTimer: Boolean
+        completedWithTimer: Boolean,
+        isFinal: Boolean
     ) {
         val durationSec = ((endedAtMillis - meta.startedAtMillis) / 1000L).coerceAtLeast(0L)
         if (durationSec < MIN_LOGGED_SESSION_SECONDS) return
         ioScope.launch {
             withContext(NonCancellable) {
                 meta.writeMutex.withLock {
+                    if (meta.isFinalized) return@withLock
+                    if (!isFinal && durationSec <= meta.lastPersistedDurationSeconds) return@withLock
+
+                    val safeDuration = maxOf(durationSec, meta.lastPersistedDurationSeconds)
                     runCatching {
                         val existingId = meta.persistedRowId
                         val rowId = soundDao.insertUsageSession(
@@ -201,12 +208,16 @@ class PlaybackSessionManager private constructor(appContext: Context) {
                                 soundName = meta.soundName,
                                 category = meta.category,
                                 startedAtMillis = meta.startedAtMillis,
-                                durationSeconds = durationSec,
-                                completedWithTimer = completedWithTimer
+                                durationSeconds = safeDuration,
+                                completedWithTimer = isFinal && completedWithTimer
                             )
                         )
                         if (existingId == 0 && rowId > 0L) {
                             meta.persistedRowId = rowId.toInt()
+                        }
+                        meta.lastPersistedDurationSeconds = safeDuration
+                        if (isFinal) {
+                            meta.isFinalized = true
                         }
                     }
                 }
@@ -233,7 +244,7 @@ class PlaybackSessionManager private constructor(appContext: Context) {
 
     private fun flushSynthSession(completedWithTimer: Boolean) {
         val meta = activeSessionStarts.remove(SYNTH_SESSION_ID) ?: return
-        persistUsageSession(meta, System.currentTimeMillis(), completedWithTimer)
+        persistUsageSession(meta, System.currentTimeMillis(), completedWithTimer, isFinal = true)
         syncSessionCheckpointLoop()
     }
 

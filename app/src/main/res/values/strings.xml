@@ -1,3 +1,256 @@
 <resources>
     <string name="app_name">DriftSound</string>
+
+    <!-- Playback Service & Notifications -->
+    <string name="playback_channel_name">Ambient Sound Playback</string>
+    <string name="playback_channel_description">Controls active DriftSound sleep mixes</string>
+    <string name="notification_title">DriftSound • %1$d active</string>
+    <string name="notification_default_summary">Playing ambient sleep mix</string>
+    <string name="action_stop_all">Stop All</string>
+
+    <!-- Navigation -->
+    <string name="nav_explore">Explore</string>
+    <string name="nav_synth">Synth</string>
+    <string name="nav_visuals">Visuals</string>
+    <string name="nav_mixer">Mixer</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_stats">Stats</string>
+
+    <!-- Common Actions & Labels -->
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_close">Close</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_play">Play</string>
+    <string name="action_stop">Stop</string>
+    <string name="action_view">View</string>
+    <string name="action_back">Back</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_delete_preset">Delete preset</string>
+    <string name="label_volume">Volume</string>
+    <string name="label_percent">%1$d%%</string>
+    <string name="label_synth_named">%1$s Synth</string>
+    <string name="label_noise_synth_named">%1$s Noise Synth</string>
+    <string name="label_dsp_noise_synth">DSP Noise Synth</string>
+    <string name="label_sleep_timer">Sleep Timer</string>
+    <string name="label_timer_short">Timer</string>
+    <string name="label_warm">Warm</string>
+    <string name="label_dim">Dim</string>
+    <string name="label_glow">Glow</string>
+    <string name="label_bright">Bright</string>
+    <string name="label_breathing_478">4-7-8 Breath</string>
+    <string name="cd_night_display">Night Display</string>
+    <string name="cd_night_brightness">Night brightness</string>
+    <string name="cd_warm_eyecare_tint">Warm eye-care tint</string>
+    <string name="cd_weekly_sleep_stats">Weekly Sleep Statistics</string>
+
+    <!-- Active Mixer Bar -->
+    <string name="mixer_bar_active_title">Active Mixer (%1$d/4)</string>
+    <string name="mixer_bar_active_with_synth_title">Active Mixer (%1$d/4 + Synth)</string>
+    <string name="mixer_bar_synth_playing">DSP Synth Playing</string>
+    <string name="mixer_bar_collapse">Collapse Mixer</string>
+    <string name="mixer_bar_expand">Expand Mixer</string>
+    <string name="mixer_bar_timer_remaining">Sleep Timer: %1$s remaining</string>
+    <string name="mixer_bar_timer_remaining_fading">Sleep Timer: %1$s remaining (Fade-out active)</string>
+    <string name="mixer_bar_remove_sound">Remove Sound</string>
+    <string name="action_save_sound_mix">Save Sound Mix</string>
+    <string name="cd_save_preset">Save Preset</string>
+    <string name="dialog_save_preset_title">Save Sound Preset</string>
+    <string name="dialog_save_preset_label">Preset Name (e.g., Heavy Rain &amp; Fire)</string>
+
+    <!-- Sleep Timer Dialog -->
+    <string name="sleep_timer_description">Audio fades gently over the last 30 seconds, then stops playback and exits OLED Bedside Sleep Mode.</string>
+    <string name="sleep_timer_start_oled">Start OLED Sleep Mode</string>
+    <string name="sleep_timer_auto_end_hint">Auto-ends when timer finishes</string>
+    <string name="sleep_timer_preset_minutes">%1$d Mins</string>
+    <string name="sleep_timer_cancel">Cancel Timer</string>
+
+    <!-- Sound Card -->
+    <string name="cd_remove_favorite">Remove from favorites</string>
+    <string name="cd_add_favorite">Add to favorites</string>
+    <string name="cd_pause_sound">Pause %1$s</string>
+    <string name="cd_play_sound">Play %1$s</string>
+    <string name="badge_full_track">Full Track</string>
+    <string name="badge_field_audio">Field Audio</string>
+    <string name="badge_live_247">24/7 Live</string>
+    <string name="badge_stereo_loop">32s Stereo</string>
+    <string name="badge_soothing">Soothing</string>
+
+    <!-- Home Screen -->
+    <string name="home_preset_piano_rain">Piano &amp; Rain</string>
+    <string name="home_preset_harp_ocean">Harp &amp; Ocean</string>
+    <string name="home_preset_rainy_cabin">Rainy Cabin</string>
+    <string name="home_preset_deep_drift">Deep Drift</string>
+    <string name="home_preset_night_storm">Night Storm</string>
+    <string name="home_preset_sleeper_train">Sleeper Train</string>
+    <string name="cd_hero_background">Night ambient background</string>
+    <string name="cd_night_display_brightness">Night Display &amp; Brightness</string>
+    <string name="home_display_pill">Display</string>
+    <string name="cd_open_visuals">Open Visuals</string>
+    <string name="home_subtitle_idle">Tap any card to rest • No login</string>
+    <plurals name="home_subtitle_playing">
+        <item quantity="one">%1$d soothing sound playing</item>
+        <item quantity="other">%1$d soothing sounds playing</item>
+    </plurals>
+    <string name="home_search_placeholder">Search piano, guitar, rain, natural…</string>
+    <string name="cd_search">Search</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_search_online_tracks">Search online sleep tracks</string>
+    <string name="home_online_button">Online</string>
+    <string name="cd_filter_by_tags">Filter by tags</string>
+    <string name="home_clear_tags">Clear tags</string>
+    <string name="cd_clear_selected_tags">Clear selected tags</string>
+    <string name="cd_sleep_safe_filter">Sleep-Safe Filter active</string>
+    <string name="home_sleep_safe_banner">Sleep-Safe Filter: Soothing long tracks &amp; 24/7 streams only</string>
+    <string name="cd_no_sounds_found">No sounds found</string>
+    <string name="home_empty_favorites_title">No Favorite Sounds Yet</string>
+    <string name="home_empty_local_title">No Matching Local Sounds</string>
+    <string name="home_empty_favorites_body">Tap the heart icon on any sound card to save it here.</string>
+    <string name="home_empty_local_body">Tap Search Online to discover more sleep music, nature sounds, and live streams.</string>
+    <string name="home_search_online_button">Search Online</string>
+    <string name="home_show_all_button">Show All</string>
+
+    <!-- Synth Screen -->
+    <string name="synth_profile_deep_sub">Deep Sub-Bass</string>
+    <string name="synth_profile_cozy_rumble">Cozy Rumble</string>
+    <string name="synth_profile_rain_hiss">Rain-Like Hiss</string>
+    <string name="synth_profile_tinnitus_mask">Tinnitus Mask</string>
+    <string name="synth_profile_soft_fan">Soft Box Fan</string>
+    <string name="synth_profile_full_spectrum">Full Spectrum</string>
+    <string name="cd_pause_synth">Pause Synth</string>
+    <string name="cd_play_synth">Play Synth</string>
+    <string name="cd_frequency_response">Frequency Response</string>
+    <string name="synth_filter_curve_title">Filter Frequency Curve (20 Hz – 16 kHz)</string>
+    <string name="synth_noise_color_title">Noise Color Spectrum</string>
+    <string name="synth_hpf_title">High-Pass Filter (Low Cut)</string>
+    <string name="synth_hpf_subtitle">Cuts deep rumble below cutoff</string>
+    <string name="synth_lpf_title">Low-Pass Filter (High Cut)</string>
+    <string name="synth_lpf_subtitle">Softens sharp treble hiss above cutoff</string>
+    <string name="cd_synth_volume">Synth Volume</string>
+    <string name="cd_save_sleep_frequency">Save Sleep Frequency</string>
+    <string name="synth_save_preset_button">Save Frequency Preset</string>
+    <string name="synth_profiles_title">Tuned Sleep Frequency Profiles</string>
+    <string name="synth_saved_presets_title">Your Saved Sleep Frequencies</string>
+    <string name="synth_dialog_title">Save Custom Sleep Frequency</string>
+    <string name="synth_dialog_label">Name (e.g., Warm Bedtime Rumble)</string>
+    <string name="cd_play_preset">Play preset</string>
+
+    <!-- Mixer Screen -->
+    <string name="mixer_title">Sound Mixer Studio</string>
+    <string name="mixer_subtitle">Blend up to 4 ambient sounds simultaneously with independent volumes.</string>
+    <string name="mixer_stats_card_title">Weekly Sleep Statistics</string>
+    <string name="mixer_stats_card_subtitle">Charts &amp; sound usage history</string>
+    <string name="mixer_playing_count">Currently Playing (%1$d)</string>
+    <string name="mixer_playing_of_max">Currently Playing (%1$d/4)</string>
+    <string name="cd_no_active_mix">No Active Mix</string>
+    <string name="mixer_empty_active">No active sounds playing.</string>
+    <string name="mixer_empty_active_hint">Tap sounds on Explore or Synth to blend them.</string>
+    <string name="cd_stop_noise_synth">Stop Noise Synth</string>
+    <string name="cd_remove_named_sound">Remove %1$s</string>
+    <string name="mixer_saved_presets_title">Saved Mix Presets</string>
+    <string name="mixer_empty_presets">No saved presets yet. Blend sounds above and tap \'Save Sound Mix\' to keep your favorite combinations.</string>
+    <string name="mixer_combined_sounds">%1$d combined sounds</string>
+    <string name="cd_play_mix">Play Mix</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Settings &amp; Night Display</string>
+    <string name="settings_oled_card_title">OLED Dark Theme &amp; Sleep Mode</string>
+    <string name="settings_oled_card_subtitle">Customize pure black pixels, night brightness dimmer, and breathing gradients.</string>
+    <string name="settings_oled_toggle_title">Pure Black Background (OLED)</string>
+    <string name="settings_oled_toggle_subtitle">True black screen for zero glare in dark bedrooms</string>
+    <string name="settings_gradient_toggle_title">Animated Sleep Gradients</string>
+    <string name="settings_gradient_toggle_subtitle">Slow, soothing twilight aurora glow</string>
+    <string name="settings_gradient_theme_label">Sleep Gradient Theme</string>
+    <string name="settings_brightness_title">Night Brightness Dimmer</string>
+    <string name="settings_warm_filter_title">Warm Eye-Care Filter</string>
+    <string name="settings_launch_sleep_mode">Launch Bedside Sleep Mode</string>
+    <string name="settings_stats_card_title">Sleep Statistics &amp; History</string>
+    <string name="settings_stats_card_subtitle">View weekly relaxation charts, category mix, and recent listening sessions.</string>
+    <string name="settings_open_stats_button">Open Weekly Sleep Stats</string>
+    <string name="cd_free_for_everyone">Free for everyone</string>
+    <string name="settings_free_title">100% Free, Ad-Free &amp; No Sign-In</string>
+    <string name="settings_free_subtitle">All soundscapes, DSP synth filters, sleep timers, and visual effects are unlocked for everyone with zero accounts required.</string>
+    <string name="cd_cache">Cache</string>
+    <string name="settings_storage_title">Offline Sound Storage</string>
+    <string name="settings_storage_subtitle">Clear cached global audio downloads and synthesized WAV files to free device storage.</string>
+    <string name="settings_clear_cache_button">Clear Audio Cache</string>
+    <string name="settings_clearing_cache">Clearing Cache…</string>
+    <string name="settings_cache_cleared">Audio cache cleared successfully!</string>
+    <string name="settings_cache_clear_failed">Could not clear audio cache. Please try again.</string>
+    <string name="cd_license">License</string>
+    <string name="settings_sources_title">Sound &amp; Visual Sources</string>
+    <string name="settings_sources_intro">DriftSound combines procedural synthesis with globally accessible open media:</string>
+    <string name="settings_credit_dsp_title">On-Device Procedural DSP Engine</string>
+    <string name="settings_credit_dsp_subtitle">Real-time Butterworth biquad White, Pink, and Brown noise synthesizer plus seamless crossfaded ambient soundscapes.</string>
+    <string name="settings_credit_catalog_title">Global Sound &amp; Music Catalog</string>
+    <string name="settings_credit_catalog_subtitle">Curated ambient field recordings, sleep music loops, and calming live audio streams.</string>
+    <string name="settings_credit_visual_title">OLED Animated Gradient &amp; Visual Engine</string>
+    <string name="settings_credit_visual_subtitle">Pure black sleep backgrounds with slow breathing gradients and subtle atmospheric night-sky visuals.</string>
+    <string name="cd_about">About</string>
+    <string name="settings_about_title">About DriftSound v%1$s</string>
+    <string name="settings_about_subtitle">Designed for deep sleep, relaxation, and focus — completely free for all.</string>
+
+    <!-- Stats Screen -->
+    <string name="stats_title">Sleep Statistics</string>
+    <string name="stats_subtitle">7-day relaxation habits &amp; history</string>
+    <string name="cd_clear_usage_history">Clear usage history</string>
+    <string name="cd_active_audio_session">Active audio session</string>
+    <plurals name="stats_tracking_active">
+        <item quantity="one">Tracking %1$d active sound — logged when paused or timer completes.</item>
+        <item quantity="other">Tracking %1$d active sounds — logged when paused or timer completes.</item>
+    </plurals>
+    <string name="stats_kpi_weekly_rest">Weekly Rest</string>
+    <string name="stats_kpi_sessions">Sessions</string>
+    <string name="stats_kpi_favorite">Favorite</string>
+    <string name="stats_value_none">None</string>
+    <string name="cd_sound_usage_history">Sound usage history</string>
+    <string name="stats_history_title">Sound Usage History</string>
+    <string name="stats_history_logged_count">%1$d logged</string>
+    <string name="cd_no_sessions_yet">No sessions yet</string>
+    <string name="stats_empty_title">No Completed Sessions Yet</string>
+    <string name="stats_empty_body">Play any sleep soundscape or DSP noise for a few seconds and stop it—or let a sleep timer finish—to visualize your habits here.</string>
+    <string name="stats_clear_dialog_title">Clear Sleep History?</string>
+    <string name="stats_clear_dialog_body">This permanently removes all logged sleep statistics and sound usage records from this device.</string>
+    <string name="stats_bar_chart_title">Daily Relaxation (Minutes)</string>
+    <string name="stats_bar_chart_subtitle">Tap a day bar to inspect breakdown</string>
+    <string name="stats_bar_chart_max">Max %1$dm</string>
+    <string name="stats_day_no_sessions">No listening sessions logged</string>
+    <plurals name="stats_day_sessions_top">
+        <item quantity="one">%1$d session • Top: %2$s</item>
+        <item quantity="other">%1$d sessions • Top: %2$s</item>
+    </plurals>
+    <string name="stats_trend_title">Relaxation Habit Trend</string>
+    <string name="stats_trend_subtitle">7-day smooth nightly rest curve</string>
+    <string name="stats_category_mix_title">Sound Category Mix</string>
+    <string name="stats_category_value">%1$s • %2$d%%</string>
+    <string name="cd_completed_with_timer">Completed with sleep timer</string>
+
+    <!-- Visuals Screen & Sleep Mode -->
+    <string name="visuals_title">Bedside Visuals</string>
+    <string name="visuals_mode_dark">Dark</string>
+    <string name="visuals_mode_photo">Photo</string>
+    <string name="cd_breathing_pacer">4-7-8 Breathing Pacer</string>
+    <string name="cd_next_scenic_photo">Next scenic photo</string>
+    <string name="visuals_next_photo">Next Photo</string>
+    <string name="cd_cancel_sleep_timer">Cancel sleep timer</string>
+    <string name="cd_start_sleep_mode">Start Bedside Sleep Mode</string>
+    <string name="visuals_start_sleep_mode">Start Bedside Sleep</string>
+    <string name="cd_configure_sleep_timer">Configure Sleep Timer</string>
+    <string name="cd_tune_effects">Tune effects and eye-care</string>
+    <string name="visuals_tune_summary">Glow %1$d%% • Dim %2$d%%</string>
+    <string name="cd_stop_all_sounds">Stop all sounds</string>
+    <string name="cd_visual_glow_intensity">Visual glow intensity</string>
+    <string name="cd_background_mode">%1$s background</string>
+    <string name="cd_oled_sleep_mode">OLED Bedside Sleep Mode</string>
+    <string name="cd_exit_sleep_mode">Exit Sleep Mode</string>
+    <string name="sleep_mode_hint">Tap screen to hide controls • Tap Wake to exit</string>
+    <string name="sleep_mode_fade_pill">Sleep fade %1$s • Exits OLED mode</string>
+    <string name="sleep_mode_scene_title">Visual Scene &amp; Breathing</string>
+    <string name="sleep_mode_ambient_glow">Ambient Glow</string>
+    <string name="cd_scene_glow_settings">Scene and Glow settings</string>
+    <string name="cd_stop_audio">Stop Audio</string>
+    <string name="cd_wake_screen">Wake screen</string>
+    <string name="sleep_mode_wake">Wake</string>
+    <string name="night_dialog_title">Night Display &amp; Dimmer</string>
+    <string name="night_dialog_enter_sleep_mode">Enter Bedside Sleep Mode</string>
 </resources>

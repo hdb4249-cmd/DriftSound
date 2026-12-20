@@ -44,11 +44,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.brgvlabs.driftsound.BuildConfig
+import com.brgvlabs.driftsound.R
 import com.brgvlabs.driftsound.data.preferences.SleepGradientTheme
 import com.brgvlabs.driftsound.ui.viewmodel.SoundViewModel
 
@@ -58,7 +60,7 @@ fun SettingsScreen(
     onOpenStats: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var cacheClearedMessage by remember { mutableStateOf<String?>(null) }
+    var cacheClearSucceeded by remember { mutableStateOf<Boolean?>(null) }
     var isClearingCache by remember { mutableStateOf(false) }
     val appearance by viewModel.appearanceSettings.collectAsStateWithLifecycle()
 
@@ -76,7 +78,7 @@ fun SettingsScreen(
         ) {
             item {
                 Text(
-                    text = "Settings & Night Display",
+                    text = stringResource(R.string.settings_title),
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -96,20 +98,20 @@ fun SettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.Brightness4,
-                                contentDescription = "Night Display",
+                                contentDescription = stringResource(R.string.cd_night_display),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(24.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "OLED Dark Theme & Sleep Mode",
+                                    text = stringResource(R.string.settings_oled_card_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Customize pure black pixels, night brightness dimmer, and breathing gradients.",
+                                    text = stringResource(R.string.settings_oled_card_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -122,9 +124,9 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Pure Black Background (OLED)", style = MaterialTheme.typography.titleSmall)
+                                Text(stringResource(R.string.settings_oled_toggle_title), style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    "True black screen for zero glare in dark bedrooms",
+                                    stringResource(R.string.settings_oled_toggle_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -142,9 +144,9 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Animated Sleep Gradients", style = MaterialTheme.typography.titleSmall)
+                                Text(stringResource(R.string.settings_gradient_toggle_title), style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    "Slow, soothing twilight aurora glow",
+                                    stringResource(R.string.settings_gradient_toggle_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -158,7 +160,7 @@ fun SettingsScreen(
 
                         Column {
                             Text(
-                                text = "Sleep Gradient Theme",
+                                text = stringResource(R.string.settings_gradient_theme_label),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -184,9 +186,9 @@ fun SettingsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Night Brightness Dimmer", style = MaterialTheme.typography.titleSmall)
+                                Text(stringResource(R.string.settings_brightness_title), style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    text = "${(appearance.nightBrightness * 100).toInt()}%",
+                                    text = stringResource(R.string.label_percent, (appearance.nightBrightness * 100).toInt()),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -204,9 +206,9 @@ fun SettingsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Warm Eye-Care Filter", style = MaterialTheme.typography.titleSmall)
+                                Text(stringResource(R.string.settings_warm_filter_title), style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    text = "${(appearance.warmEyeCareTint / 0.65f * 100).toInt()}%",
+                                    text = stringResource(R.string.label_percent, (appearance.warmEyeCareTint / 0.65f * 100).toInt()),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.tertiary
                                 )
@@ -229,11 +231,11 @@ fun SettingsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Bedtime,
-                                contentDescription = "Launch Bedside Sleep Mode",
+                                contentDescription = stringResource(R.string.settings_launch_sleep_mode),
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Launch Bedside Sleep Mode")
+                            Text(stringResource(R.string.settings_launch_sleep_mode))
                         }
                     }
                 }
@@ -250,20 +252,20 @@ fun SettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.BarChart,
-                                contentDescription = "Sleep Statistics",
+                                contentDescription = stringResource(R.string.stats_title),
                                 tint = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(24.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Sleep Statistics & History",
+                                    text = stringResource(R.string.settings_stats_card_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "View weekly relaxation charts, category mix, and recent listening sessions.",
+                                    text = stringResource(R.string.settings_stats_card_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -287,7 +289,7 @@ fun SettingsScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Open Weekly Sleep Stats")
+                            Text(stringResource(R.string.settings_open_stats_button))
                         }
                     }
                 }
@@ -304,20 +306,20 @@ fun SettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.Public,
-                                contentDescription = "Free for everyone",
+                                contentDescription = stringResource(R.string.cd_free_for_everyone),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(24.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "100% Free, Ad-Free & No Sign-In",
+                                    text = stringResource(R.string.settings_free_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "All soundscapes, DSP synth filters, sleep timers, and visual effects are unlocked for everyone with zero accounts required.",
+                                    text = stringResource(R.string.settings_free_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -338,20 +340,20 @@ fun SettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.CleaningServices,
-                                contentDescription = "Cache",
+                                contentDescription = stringResource(R.string.cd_cache),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(24.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "Offline Sound Storage",
+                                    text = stringResource(R.string.settings_storage_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Clear cached global audio downloads and synthesized WAV files to free device storage.",
+                                    text = stringResource(R.string.settings_storage_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -364,14 +366,10 @@ fun SettingsScreen(
                             enabled = !isClearingCache,
                             onClick = {
                                 isClearingCache = true
-                                cacheClearedMessage = null
+                                cacheClearSucceeded = null
                                 viewModel.clearCache { succeeded ->
                                     isClearingCache = false
-                                    cacheClearedMessage = if (succeeded) {
-                                        "Audio cache cleared successfully!"
-                                    } else {
-                                        "Could not clear audio cache. Please try again."
-                                    }
+                                    cacheClearSucceeded = succeeded
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(
@@ -381,18 +379,26 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.testTag("clear_cache_button")
                         ) {
-                            Text(if (isClearingCache) "Clearing Cache..." else "Clear Audio Cache")
+                            Text(
+                                stringResource(
+                                    if (isClearingCache) R.string.settings_clearing_cache
+                                    else R.string.settings_clear_cache_button
+                                )
+                            )
                         }
 
-                        cacheClearedMessage?.let { msg ->
+                        cacheClearSucceeded?.let { succeeded ->
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = msg,
+                                text = stringResource(
+                                    if (succeeded) R.string.settings_cache_cleared
+                                    else R.string.settings_cache_clear_failed
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (msg.startsWith("Could not")) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
+                                color = if (succeeded) {
                                     MaterialTheme.colorScheme.secondary
+                                } else {
+                                    MaterialTheme.colorScheme.error
                                 }
                             )
                         }
@@ -411,13 +417,13 @@ fun SettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.VerifiedUser,
-                                contentDescription = "License",
+                                contentDescription = stringResource(R.string.cd_license),
                                 tint = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(24.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "Sound & Visual Sources",
+                                text = stringResource(R.string.settings_sources_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -427,7 +433,7 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         Text(
-                            text = "DriftSound combines procedural synthesis with globally accessible open media:",
+                            text = stringResource(R.string.settings_sources_intro),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -436,16 +442,16 @@ fun SettingsScreen(
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             LicenseCreditItem(
-                                title = "On-Device Procedural DSP Engine",
-                                subtitle = "Real-time Butterworth biquad White, Pink, and Brown noise synthesizer plus seamless crossfaded ambient soundscapes."
+                                title = stringResource(R.string.settings_credit_dsp_title),
+                                subtitle = stringResource(R.string.settings_credit_dsp_subtitle)
                             )
                             LicenseCreditItem(
-                                title = "Global Sound & Music Catalog",
-                                subtitle = "Curated ambient field recordings, sleep music loops, and calming live audio streams."
+                                title = stringResource(R.string.settings_credit_catalog_title),
+                                subtitle = stringResource(R.string.settings_credit_catalog_subtitle)
                             )
                             LicenseCreditItem(
-                                title = "OLED Animated Gradient & Visual Engine",
-                                subtitle = "Pure black sleep backgrounds with slow breathing gradients and subtle atmospheric night-sky visuals."
+                                title = stringResource(R.string.settings_credit_visual_title),
+                                subtitle = stringResource(R.string.settings_credit_visual_subtitle)
                             )
                         }
                     }
@@ -463,20 +469,20 @@ fun SettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.Info,
-                                contentDescription = "About",
+                                contentDescription = stringResource(R.string.cd_about),
                                 tint = MaterialTheme.colorScheme.tertiary,
                                 modifier = Modifier.size(24.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "About DriftSound v${BuildConfig.VERSION_NAME}",
+                                    text = stringResource(R.string.settings_about_title, BuildConfig.VERSION_NAME),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Designed for deep sleep, relaxation, and focus — completely free for all.",
+                                    text = stringResource(R.string.settings_about_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

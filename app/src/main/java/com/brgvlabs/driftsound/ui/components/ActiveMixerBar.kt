@@ -44,11 +44,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.brgvlabs.driftsound.R
 import com.brgvlabs.driftsound.playback.ActiveSoundState
 import java.util.Locale
 
@@ -71,8 +73,9 @@ fun ActiveMixerBar(
     var showSaveMixDialog by remember { mutableStateOf(false) }
 
     val totalActiveCount = activeSounds.size + if (isSynthPlaying) 1 else 0
+    val defaultSynthLabel = stringResource(R.string.label_dsp_noise_synth)
     val summaryText = buildList {
-        if (isSynthPlaying) add(synthLabel ?: "DSP Noise Synth")
+        if (isSynthPlaying) add(synthLabel ?: defaultSynthLabel)
         addAll(activeSounds.values.map { it.sound.displayName })
     }.joinToString(", ")
 
@@ -124,10 +127,13 @@ fun ActiveMixerBar(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (activeSounds.isNotEmpty()) {
-                                "Active Mixer (${activeSounds.size}/4${if (isSynthPlaying) " + Synth" else ""})"
-                            } else {
-                                "DSP Synth Playing"
+                            text = when {
+                                activeSounds.isNotEmpty() && isSynthPlaying ->
+                                    stringResource(R.string.mixer_bar_active_with_synth_title, activeSounds.size)
+                                activeSounds.isNotEmpty() ->
+                                    stringResource(R.string.mixer_bar_active_title, activeSounds.size)
+                                else ->
+                                    stringResource(R.string.mixer_bar_synth_playing)
                             },
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
@@ -153,7 +159,7 @@ fun ActiveMixerBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Timer,
-                            contentDescription = "Sleep Timer",
+                            contentDescription = stringResource(R.string.label_sleep_timer),
                             tint = if (timerSecondsLeft > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -163,7 +169,9 @@ fun ActiveMixerBar(
                         IconButton(onClick = { isExpanded = !isExpanded }) {
                             Icon(
                                 imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                                contentDescription = if (isExpanded) "Collapse Mixer" else "Expand Mixer",
+                                contentDescription = stringResource(
+                                    if (isExpanded) R.string.mixer_bar_collapse else R.string.mixer_bar_expand
+                                ),
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -176,7 +184,7 @@ fun ActiveMixerBar(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Stop,
-                            contentDescription = "Stop All",
+                            contentDescription = stringResource(R.string.action_stop_all),
                             tint = MaterialTheme.colorScheme.error
                         )
                     }
@@ -195,10 +203,11 @@ fun ActiveMixerBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    val formattedTimer = formatTimer(timerSecondsLeft)
                     val timerLabel = if (timerSecondsLeft in 1..30) {
-                        "Sleep Timer: ${formatTimer(timerSecondsLeft)} remaining (Fade-out active)"
+                        stringResource(R.string.mixer_bar_timer_remaining_fading, formattedTimer)
                     } else {
-                        "Sleep Timer: ${formatTimer(timerSecondsLeft)} remaining"
+                        stringResource(R.string.mixer_bar_timer_remaining, formattedTimer)
                     }
                     Text(
                         text = timerLabel,
@@ -243,7 +252,7 @@ fun ActiveMixerBar(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Remove Sound",
+                                    contentDescription = stringResource(R.string.mixer_bar_remove_sound),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -266,11 +275,11 @@ fun ActiveMixerBar(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Save,
-                                contentDescription = "Save Preset",
+                                contentDescription = stringResource(R.string.cd_save_preset),
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Save Sound Mix")
+                            Text(stringResource(R.string.action_save_sound_mix))
                         }
                     }
                 }
@@ -289,7 +298,7 @@ fun ActiveMixerBar(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Save Sound Preset",
+                        text = stringResource(R.string.dialog_save_preset_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -297,7 +306,7 @@ fun ActiveMixerBar(
                     OutlinedTextField(
                         value = mixNameText,
                         onValueChange = { mixNameText = it },
-                        label = { Text("Preset Name (e.g., Heavy Rain & Fire)") },
+                        label = { Text(stringResource(R.string.dialog_save_preset_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("mix_name_input")
                     )
@@ -307,7 +316,7 @@ fun ActiveMixerBar(
                         horizontalArrangement = Arrangement.End
                     ) {
                         TextButton(onClick = { showSaveMixDialog = false }) {
-                            Text("Cancel")
+                            Text(stringResource(R.string.action_cancel))
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Button(
@@ -319,7 +328,7 @@ fun ActiveMixerBar(
                                 }
                             }
                         ) {
-                            Text("Save")
+                            Text(stringResource(R.string.action_save))
                         }
                     }
                 }

@@ -47,8 +47,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -97,12 +99,11 @@ class MainActivity : ComponentActivity() {
                 darkTheme = true,
                 oledPureBlack = appearance.oledPureBlack
             ) {
-                DriftSoundApp(viewModel = soundViewModel)
+                DriftSoundApp(
+                    viewModel = soundViewModel,
+                    onRequestNotificationPermission = ::checkAndRequestNotificationPermission
+                )
             }
-        }
-
-        window.decorView.post {
-            checkAndRequestNotificationPermission()
         }
     }
 
@@ -121,20 +122,23 @@ class MainActivity : ComponentActivity() {
 
 sealed class NavRoute(
     val route: String,
-    val title: String,
+    @StringRes val titleRes: Int,
     val activeIcon: ImageVector,
     val inactiveIcon: ImageVector
 ) {
-    object Home : NavRoute("home", "Explore", Icons.Filled.GraphicEq, Icons.Outlined.GraphicEq)
-    object Synth : NavRoute("synth", "Synth", Icons.Filled.Equalizer, Icons.Outlined.Equalizer)
-    object Visuals : NavRoute("visuals", "Visuals", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome)
-    object Mixer : NavRoute("mixer", "Mixer", Icons.Filled.Tune, Icons.Outlined.Tune)
-    object Settings : NavRoute("settings", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
-    object Stats : NavRoute("stats", "Stats", Icons.Filled.Equalizer, Icons.Outlined.Equalizer)
+    object Home : NavRoute("home", R.string.nav_explore, Icons.Filled.GraphicEq, Icons.Outlined.GraphicEq)
+    object Synth : NavRoute("synth", R.string.nav_synth, Icons.Filled.Equalizer, Icons.Outlined.Equalizer)
+    object Visuals : NavRoute("visuals", R.string.nav_visuals, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome)
+    object Mixer : NavRoute("mixer", R.string.nav_mixer, Icons.Filled.Tune, Icons.Outlined.Tune)
+    object Settings : NavRoute("settings", R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings)
+    object Stats : NavRoute("stats", R.string.nav_stats, Icons.Filled.Equalizer, Icons.Outlined.Equalizer)
 }
 
 @Composable
-fun DriftSoundApp(viewModel: SoundViewModel) {
+fun DriftSoundApp(
+    viewModel: SoundViewModel,
+    onRequestNotificationPermission: () -> Unit = {}
+) {
     val navController = rememberNavController()
     val navItems = listOf(NavRoute.Home, NavRoute.Synth, NavRoute.Visuals, NavRoute.Mixer, NavRoute.Settings)
 
@@ -199,6 +203,20 @@ fun DriftSoundApp(viewModel: SoundViewModel) {
 
     val anyAudioActive = activeMix.isNotEmpty() || synthState.isPlaying
 
+    LaunchedEffect(anyAudioActive) {
+        if (anyAudioActive &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED &&
+            viewModel.shouldPromptForNotificationPermission()
+        ) {
+            viewModel.markNotificationPromptShown()
+            onRequestNotificationPermission()
+        }
+    }
+
     CompositionLocalProvider(LocalSleepAppearance provides appearance) {
     Box(modifier = Modifier.fillMaxSize()) {
         // Pure OLED black + optional soothing animated gradient backdrop across the whole app
@@ -223,18 +241,19 @@ fun DriftSoundApp(viewModel: SoundViewModel) {
                 ) {
                     navItems.forEach { navRoute ->
                         val isSelected = currentRoute == navRoute.route
+                        val navTitle = stringResource(navRoute.titleRes)
                         NavigationBarItem(
                             selected = isSelected,
                             onClick = { navigateToTab(navRoute.route) },
                             icon = {
                                 Icon(
                                     imageVector = if (isSelected) navRoute.activeIcon else navRoute.inactiveIcon,
-                                    contentDescription = navRoute.title
+                                    contentDescription = navTitle
                                 )
                             },
                             label = {
                                 Text(
-                                    text = navRoute.title,
+                                    text = navTitle,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
@@ -300,7 +319,7 @@ fun DriftSoundApp(viewModel: SoundViewModel) {
 
         // Full-screen Bedside Sleep Mode Overlay
         val synthSummary = if (synthState.isPlaying) {
-            "${synthState.noiseColor.label} Synth"
+            stringResource(R.string.label_synth_named, synthState.noiseColor.label)
         } else null
         BedsideSleepModeOverlay(
             visible = isSleepModeActive,

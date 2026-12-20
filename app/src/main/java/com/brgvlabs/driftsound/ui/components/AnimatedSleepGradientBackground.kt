@@ -70,12 +70,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.brgvlabs.driftsound.R
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
@@ -446,7 +448,7 @@ fun BedsideSleepModeOverlay(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Bedtime,
-                                    contentDescription = "OLED Bedside Sleep Mode",
+                                    contentDescription = stringResource(R.string.cd_oled_sleep_mode),
                                     tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -481,7 +483,7 @@ fun BedsideSleepModeOverlay(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Timer,
-                                        contentDescription = "Sleep Timer",
+                                        contentDescription = stringResource(R.string.label_sleep_timer),
                                         tint = if (timerSecondsLeft > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -490,7 +492,7 @@ fun BedsideSleepModeOverlay(
                                         text = if (timerSecondsLeft > 0) {
                                             String.format(Locale.US, "%02d:%02d", timerSecondsLeft / 60, timerSecondsLeft % 60)
                                         } else {
-                                            "Timer"
+                                            stringResource(R.string.label_timer_short)
                                         },
                                         style = MaterialTheme.typography.labelMedium,
                                         color = if (timerSecondsLeft > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface
@@ -506,7 +508,7 @@ fun BedsideSleepModeOverlay(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Exit Sleep Mode",
+                                    contentDescription = stringResource(R.string.cd_exit_sleep_mode),
                                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
                                 )
                             }
@@ -570,7 +572,7 @@ fun BedsideSleepModeOverlay(
                             }
                         } else {
                             Text(
-                                text = "Tap screen to hide controls • Tap Wake to exit",
+                                text = stringResource(R.string.sleep_mode_hint),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)
                             )
@@ -581,15 +583,15 @@ fun BedsideSleepModeOverlay(
                         Spacer(modifier = Modifier.height(10.dp))
                         val m = timerSecondsLeft / 60
                         val s = timerSecondsLeft % 60
+                        val formattedTimer = String.format(Locale.US, "%02d:%02d", m, s)
                         Surface(
+                            onClick = onOpenTimerDialog,
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { onOpenTimerDialog() }
+                            modifier = Modifier.testTag("sleep_mode_fade_pill")
                         ) {
                             Text(
-                                text = String.format(Locale.US, "Sleep fade %02d:%02d • Exits OLED mode", m, s),
+                                text = stringResource(R.string.sleep_mode_fade_pill, formattedTimer),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.tertiary,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
@@ -626,7 +628,7 @@ fun BedsideSleepModeOverlay(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = "Visual Scene & Breathing",
+                                        text = stringResource(R.string.sleep_mode_scene_title),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -639,7 +641,7 @@ fun BedsideSleepModeOverlay(
                                         FilterChip(
                                             selected = isBreathingActive,
                                             onClick = onToggleBreathingGuide,
-                                            label = { Text("4-7-8 Breath", fontSize = 11.sp) },
+                                            label = { Text(stringResource(R.string.label_breathing_478), fontSize = 11.sp) },
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.30f),
                                                 selectedLabelColor = MaterialTheme.colorScheme.secondary
@@ -661,7 +663,7 @@ fun BedsideSleepModeOverlay(
                                     }
 
                                     Text(
-                                        text = "Ambient Glow",
+                                        text = stringResource(R.string.sleep_mode_ambient_glow),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -691,13 +693,13 @@ fun BedsideSleepModeOverlay(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.BrightnessLow,
-                                            contentDescription = "Night brightness",
+                                            contentDescription = stringResource(R.string.cd_night_brightness),
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "Dim",
+                                            text = stringResource(R.string.label_dim),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             modifier = Modifier.width(46.dp)
@@ -715,7 +717,7 @@ fun BedsideSleepModeOverlay(
                                                 .testTag("sleep_mode_brightness_slider")
                                         )
                                         Text(
-                                            text = "${(appearance.nightBrightness * 100).toInt()}%",
+                                            text = stringResource(R.string.label_percent, (appearance.nightBrightness * 100).toInt()),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -727,13 +729,13 @@ fun BedsideSleepModeOverlay(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Bedtime,
-                                            contentDescription = "Warm eye-care tint",
+                                            contentDescription = stringResource(R.string.cd_warm_eyecare_tint),
                                             tint = MaterialTheme.colorScheme.tertiary,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "Warm",
+                                            text = stringResource(R.string.label_warm),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             modifier = Modifier.width(46.dp)
@@ -751,7 +753,7 @@ fun BedsideSleepModeOverlay(
                                                 .testTag("sleep_mode_warm_slider")
                                         )
                                         Text(
-                                            text = "${(appearance.warmEyeCareTint / 0.65f * 100).toInt()}%",
+                                            text = stringResource(R.string.label_percent, (appearance.warmEyeCareTint / 0.65f * 100).toInt()),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -776,7 +778,7 @@ fun BedsideSleepModeOverlay(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Tune,
-                                    contentDescription = "Scene and Glow settings",
+                                    contentDescription = stringResource(R.string.cd_scene_glow_settings),
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -800,7 +802,7 @@ fun BedsideSleepModeOverlay(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Stop,
-                                        contentDescription = "Stop Audio",
+                                        contentDescription = stringResource(R.string.cd_stop_audio),
                                         tint = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.size(20.dp)
                                     )
@@ -820,11 +822,11 @@ fun BedsideSleepModeOverlay(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.WbSunny,
-                                    contentDescription = "Wake screen",
+                                    contentDescription = stringResource(R.string.cd_wake_screen),
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Wake", maxLines = 1)
+                                Text(stringResource(R.string.sleep_mode_wake), maxLines = 1)
                             }
                         }
                     }
@@ -867,18 +869,18 @@ fun NightDisplayDialog(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.Brightness4,
-                            contentDescription = "Night Display",
+                            contentDescription = stringResource(R.string.cd_night_display),
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Night Display & Dimmer",
+                            text = stringResource(R.string.night_dialog_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "Close")
+                        Icon(imageVector = Icons.Default.Close, contentDescription = stringResource(R.string.action_close))
                     }
                 }
 
@@ -889,9 +891,9 @@ fun NightDisplayDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Pure Black Background (OLED)", style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.settings_oled_toggle_title), style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "True black screen for zero glare in dark rooms",
+                            stringResource(R.string.settings_oled_toggle_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -910,9 +912,9 @@ fun NightDisplayDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Animated Sleep Gradients", style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.settings_gradient_toggle_title), style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Soothing slow-breathing aurora glow",
+                            stringResource(R.string.settings_gradient_toggle_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -946,9 +948,9 @@ fun NightDisplayDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Night Brightness Dimmer", style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.settings_brightness_title), style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "${(appearance.nightBrightness * 100).toInt()}%",
+                            stringResource(R.string.label_percent, (appearance.nightBrightness * 100).toInt()),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -967,9 +969,9 @@ fun NightDisplayDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Warm Eye-Care Filter", style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.settings_warm_filter_title), style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "${(appearance.warmEyeCareTint / 0.65f * 100).toInt()}%",
+                            stringResource(R.string.label_percent, (appearance.warmEyeCareTint / 0.65f * 100).toInt()),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.tertiary
                         )
@@ -999,11 +1001,11 @@ fun NightDisplayDialog(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Bedtime,
-                        contentDescription = "Enter Bedside Sleep Mode",
+                        contentDescription = stringResource(R.string.night_dialog_enter_sleep_mode),
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Enter Bedside Sleep Mode")
+                    Text(stringResource(R.string.night_dialog_enter_sleep_mode))
                 }
             }
         }

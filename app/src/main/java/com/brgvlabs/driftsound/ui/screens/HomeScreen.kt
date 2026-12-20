@@ -63,9 +63,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -84,7 +87,7 @@ import com.brgvlabs.driftsound.ui.components.VisualScene
 import com.brgvlabs.driftsound.ui.viewmodel.SoundViewModel
 
 private data class QuickBedtimePreset(
-    val title: String,
+    @StringRes val titleRes: Int,
     val soundIds: List<String>
 )
 
@@ -115,12 +118,12 @@ fun HomeScreen(
 
     val quickPresets = remember {
         listOf(
-            QuickBedtimePreset("Piano & Rain", listOf("inst_slow_piano", "ambient_gentle_rain")),
-            QuickBedtimePreset("Harp & Ocean", listOf("inst_celestial_harp", "ambient_ocean_waves")),
-            QuickBedtimePreset("Rainy Cabin", listOf("ambient_gentle_rain", "ambient_campfire_crackline")),
-            QuickBedtimePreset("Deep Drift", listOf("dsp_pink_noise", "ambient_ocean_waves")),
-            QuickBedtimePreset("Night Storm", listOf("ambient_distant_thunder", "ambient_gentle_rain", "ambient_forest_wind")),
-            QuickBedtimePreset("Sleeper Train", listOf("ambient_night_train", "dsp_brown_noise"))
+            QuickBedtimePreset(R.string.home_preset_piano_rain, listOf("inst_slow_piano", "ambient_gentle_rain")),
+            QuickBedtimePreset(R.string.home_preset_harp_ocean, listOf("inst_celestial_harp", "ambient_ocean_waves")),
+            QuickBedtimePreset(R.string.home_preset_rainy_cabin, listOf("ambient_gentle_rain", "ambient_campfire_crackline")),
+            QuickBedtimePreset(R.string.home_preset_deep_drift, listOf("dsp_pink_noise", "ambient_ocean_waves")),
+            QuickBedtimePreset(R.string.home_preset_night_storm, listOf("ambient_distant_thunder", "ambient_gentle_rain", "ambient_forest_wind")),
+            QuickBedtimePreset(R.string.home_preset_sleeper_train, listOf("ambient_night_train", "dsp_brown_noise"))
         )
     }
 
@@ -138,7 +141,7 @@ fun HomeScreen(
                 onOpenTimerDialog = { showTimerDialog = true },
                 onSaveMixClicked = { name -> viewModel.saveCurrentMix(name) },
                 isSynthPlaying = synthState.isPlaying,
-                synthLabel = "${synthState.noiseColor.label} Synth"
+                synthLabel = stringResource(R.string.label_synth_named, synthState.noiseColor.label)
             )
         }
     ) { innerPadding ->
@@ -178,7 +181,7 @@ fun HomeScreen(
                                 }
                                 AsyncImage(
                                     model = heroRequest,
-                                    contentDescription = "Night ambient background",
+                                    contentDescription = stringResource(R.string.cd_hero_background),
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -223,13 +226,13 @@ fun HomeScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.BarChart,
-                                                contentDescription = "Weekly Sleep Statistics",
+                                                contentDescription = stringResource(R.string.cd_weekly_sleep_stats),
                                                 tint = MaterialTheme.colorScheme.secondary,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
-                                                text = "Stats",
+                                                text = stringResource(R.string.nav_stats),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                                 fontWeight = FontWeight.SemiBold
@@ -249,13 +252,13 @@ fun HomeScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Brightness4,
-                                                contentDescription = "Night Display & Brightness",
+                                                contentDescription = stringResource(R.string.cd_night_display_brightness),
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(5.dp))
                                             Text(
-                                                text = "Display",
+                                                text = stringResource(R.string.home_display_pill),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                                 fontWeight = FontWeight.SemiBold
@@ -275,13 +278,13 @@ fun HomeScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.AutoAwesome,
-                                                contentDescription = "Open Visuals",
+                                                contentDescription = stringResource(R.string.cd_open_visuals),
                                                 tint = MaterialTheme.colorScheme.onPrimary,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = "Visuals",
+                                                text = stringResource(R.string.nav_visuals),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.onPrimary,
                                                 fontWeight = FontWeight.Bold
@@ -300,13 +303,16 @@ fun HomeScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "DriftSound",
+                                            text = stringResource(R.string.app_name),
                                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                             color = MaterialTheme.colorScheme.onBackground
                                         )
                                         Text(
-                                            text = if (anyActiveCount == 0) "Tap any card to rest • No login"
-                                            else "$anyActiveCount soothing sound${if (anyActiveCount > 1) "s" else ""} playing",
+                                            text = if (anyActiveCount == 0) {
+                                                stringResource(R.string.home_subtitle_idle)
+                                            } else {
+                                                pluralStringResource(R.plurals.home_subtitle_playing, anyActiveCount, anyActiveCount)
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -332,11 +338,11 @@ fun HomeScreen(
                             OutlinedTextField(
                                 value = searchQuery,
                                 onValueChange = { viewModel.updateSearchQuery(it) },
-                                placeholder = { Text("Search piano, guitar, rain, natural...") },
+                                placeholder = { Text(stringResource(R.string.home_search_placeholder)) },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.Search,
-                                        contentDescription = "Search"
+                                        contentDescription = stringResource(R.string.cd_search)
                                     )
                                 },
                                 trailingIcon = {
@@ -344,7 +350,7 @@ fun HomeScreen(
                                         IconButton(onClick = { viewModel.updateSearchQuery("") }) {
                                             Icon(
                                                 imageVector = Icons.Default.Clear,
-                                                contentDescription = "Clear search"
+                                                contentDescription = stringResource(R.string.cd_clear_search)
                                             )
                                         }
                                     }
@@ -393,13 +399,13 @@ fun HomeScreen(
                                     } else {
                                         Icon(
                                             imageVector = Icons.Default.Public,
-                                            contentDescription = "Search online sleep tracks",
+                                            contentDescription = stringResource(R.string.cd_search_online_tracks),
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
                                     Text(
-                                        text = "Online",
+                                        text = stringResource(R.string.home_online_button),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary
@@ -431,7 +437,7 @@ fun HomeScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Clear,
-                                        contentDescription = "Dismiss",
+                                        contentDescription = stringResource(R.string.action_dismiss),
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -450,7 +456,7 @@ fun HomeScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Tag,
-                                contentDescription = "Filter by tags",
+                                contentDescription = stringResource(R.string.cd_filter_by_tags),
                                 tint = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -477,11 +483,11 @@ fun HomeScreen(
                             if (selectedTags.isNotEmpty()) {
                                 AssistChip(
                                     onClick = { viewModel.clearSearchTags() },
-                                    label = { Text("Clear tags") },
+                                    label = { Text(stringResource(R.string.home_clear_tags)) },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Default.Clear,
-                                            contentDescription = "Clear selected tags",
+                                            contentDescription = stringResource(R.string.cd_clear_selected_tags),
                                             modifier = Modifier.size(15.dp)
                                         )
                                     },
@@ -504,12 +510,12 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Spa,
-                                    contentDescription = "Sleep-Safe Filter active",
+                                    contentDescription = stringResource(R.string.cd_sleep_safe_filter),
                                     tint = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier.size(15.dp)
                                 )
                                 Text(
-                                    text = "Sleep-Safe Filter: Soothing long tracks & 24/7 streams only",
+                                    text = stringResource(R.string.home_sleep_safe_banner),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -534,13 +540,14 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             quickPresets.forEach { preset ->
+                                val presetTitle = stringResource(preset.titleRes)
                                 AssistChip(
                                     onClick = { viewModel.playQuickPreset(preset.soundIds) },
-                                    label = { Text(preset.title) },
+                                    label = { Text(presetTitle) },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Default.PlayArrow,
-                                            contentDescription = "Play ${preset.title}",
+                                            contentDescription = stringResource(R.string.cd_play_sound, presetTitle),
                                             modifier = Modifier.size(16.dp),
                                             tint = MaterialTheme.colorScheme.primary
                                         )
@@ -572,23 +579,25 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.NightsStay,
-                                    contentDescription = "No sounds found",
+                                    contentDescription = stringResource(R.string.cd_no_sounds_found),
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(36.dp)
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    text = if (selectedCategory == "Favorites") "No Favorite Sounds Yet" else "No Matching Local Sounds",
+                                    text = stringResource(
+                                        if (selectedCategory == "Favorites") R.string.home_empty_favorites_title
+                                        else R.string.home_empty_local_title
+                                    ),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = if (selectedCategory == "Favorites") {
-                                        "Tap the heart icon on any sound card to save it here."
-                                    } else {
-                                        "Tap Search Online to discover more sleep music, nature sounds, and live streams."
-                                    },
+                                    text = stringResource(
+                                        if (selectedCategory == "Favorites") R.string.home_empty_favorites_body
+                                        else R.string.home_empty_local_body
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -602,7 +611,7 @@ fun HomeScreen(
                                             shape = RoundedCornerShape(12.dp),
                                             modifier = Modifier.testTag("empty_state_search_online_button")
                                         ) {
-                                            Text("Search Online")
+                                            Text(stringResource(R.string.home_search_online_button))
                                         }
                                     }
                                     Button(
@@ -613,7 +622,7 @@ fun HomeScreen(
                                         },
                                         shape = RoundedCornerShape(12.dp)
                                     ) {
-                                        Text("Show All")
+                                        Text(stringResource(R.string.home_show_all_button))
                                     }
                                 }
                             }

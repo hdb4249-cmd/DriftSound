@@ -4,18 +4,22 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
-import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
 import com.brgvlabs.driftsound.MainActivity
 import com.brgvlabs.driftsound.R
 
@@ -24,7 +28,8 @@ object PlaybackControlBus {
     var onStopAllRequested: (() -> Unit)? = null
 }
 
-class PlaybackService : Service() {
+@OptIn(UnstableApi::class)
+class PlaybackService : MediaSessionService() {
 
     companion object {
         private const val CHANNEL_ID = "driftsound_playback_channel"
@@ -63,6 +68,14 @@ class PlaybackService : Service() {
             pendingFlushRunnable = null
         }
 
+        private fun runOnMain(block: () -> Unit) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                block()
+            } else {
+                mainHandler.post(block)
+            }
+        }
+
         fun updateNotification(
             context: Context,
             activeCount: Int,
@@ -75,12 +88,18 @@ class PlaybackService : Service() {
                     lastActiveCount = 0
                     lastSummary = ""
                     lastHoldWakeLock = false
-                    runningInstance?.releaseWakeLock()
-                    context.stopService(Intent(context, PlaybackService::class.java))
+                    runningInstance?.let { service ->
+                        runOnMain {
+                            service.clearSessionAndStop()
+                        }
+                    } ?: run {
+                        context.stopService(Intent(context, PlaybackService::class.java))
+                    }
                     return
                 }
 
-                val normalizedSummary = summary.takeIf { it.isNotBlank() } ?: "Playing ambient sleep mix"
+                val defaultSummary = context.getString(R.string.notification_default_summary)
+                val normalizedSummary = summary.takeIf { it.isNotBlank() } ?: defaultSummary
                 val service = runningInstance
                 val now = SystemClock.elapsedRealtime()
 
@@ -94,8 +113,7 @@ class PlaybackService : Service() {
                     return
                 }
 
-                // If the foreground service is already running, update notification in-place
-                // without repeatedly calling startForegroundService()
+                // Update running MediaSessionService in-place without repeatedly calling startForegroundService()
                 if (service != null) {
                     val countChanged = activeCount != lastActiveCount
                     val wakeChanged = holdWakeLock != lastHoldWakeLock
@@ -105,7 +123,6 @@ class PlaybackService : Service() {
                     }
                     val elapsed = now - lastNotifyElapsedMs
                     if (!countChanged && elapsed < MIN_NOTIFY_INTERVAL_MS) {
-                        // Schedule a trailing flush so the final state is posted once the throttle window passes
                         cancelPendingFlush()
                         val remainingMs = (MIN_NOTIFY_INTERVAL_MS - elapsed).coerceAtLeast(16L)
                         val flush = Runnable {
@@ -116,7 +133,7 @@ class PlaybackService : Service() {
                                 lastActiveCount = activeCount
                                 lastSummary = normalizedSummary
                                 lastNotifyElapsedMs = SystemClock.elapsedRealtime()
-                                activeService.updateNotificationInPlace(activeCount, normalizedSummary)
+                                activeService.updateSessionState(activeCount, normalizedSummary)
                             }
                         }
                         pendingFlushRunnable = flush
@@ -128,7 +145,9 @@ class PlaybackService : Service() {
                     lastSummary = normalizedSummary
                     lastHoldWakeLock = holdWakeLock
                     lastNotifyElapsedMs = now
-                    service.updateNotificationInPlace(activeCount, normalizedSummary)
+                    runOnMain {
+                        service.updateSessionState(activeCount, normalizedSummary)
+                    }
                     return
                 }
 
@@ -152,54 +171,117 @@ class PlaybackService : Service() {
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private var sessionPlayer: AmbientMixSessionPlayer? = null
+    private var mediaSession: MediaSession? = null
 
     override fun onCreate() {
         super.onCreate()
         runningInstance = this
         createNotificationChannel()
+
+        val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
+            .setNotificationId(NOTIFICATION_ID)
+            .setChannelId(CHANNEL_ID)
+            .setChannelName(R.string.playback_channel_name)
+            .build()
+            .apply {
+                setSmallIcon(R.drawable.ic_stat_driftsound)
+            }
+        setMediaNotificationProvider(notificationProvider)
+
+        val player = AmbientMixSessionPlayer(
+            looper = Looper.getMainLooper(),
+            defaultTitle = getString(R.string.app_name),
+            onStopRequested = {
+                PlaybackControlBus.onStopAllRequested?.invoke()
+            }
+        )
+        sessionPlayer = player
+
+        val openAppIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val sessionCallback = object : MediaSession.Callback {
+            override fun onConnect(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo
+            ): MediaSession.ConnectionResult {
+                val playerCommands = if (session.isMediaNotificationController(controller)) {
+                    MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
+                        .remove(Player.COMMAND_SEEK_TO_PREVIOUS)
+                        .remove(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                        .remove(Player.COMMAND_SEEK_TO_NEXT)
+                        .remove(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                        .remove(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                        .build()
+                } else {
+                    MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+                }
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailablePlayerCommands(playerCommands)
+                    .build()
+            }
+        }
+
+        mediaSession = MediaSession.Builder(this, player)
+            .setSessionActivity(openAppIntent)
+            .setCallback(sessionCallback)
+            .build()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+        return mediaSession
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP_ALL) {
             PlaybackControlBus.onStopAllRequested?.invoke()
-            releaseWakeLock()
-            stopForegroundCompat()
-            stopSelf()
+            clearSessionAndStop()
             return START_NOT_STICKY
         }
 
-        val count = intent?.getIntExtra(EXTRA_ACTIVE_COUNT, 1) ?: 1
-        val summary = intent?.getStringExtra(EXTRA_SOUND_SUMMARY)?.takeIf { it.isNotBlank() }
-            ?: "Playing ambient sleep mix"
-        val holdWakeLock = intent?.getBooleanExtra(EXTRA_HOLD_WAKELOCK, false) ?: false
+        if (intent?.action == ACTION_UPDATE) {
+            val count = intent.getIntExtra(EXTRA_ACTIVE_COUNT, 1)
+            val summary = intent.getStringExtra(EXTRA_SOUND_SUMMARY)?.takeIf { it.isNotBlank() }
+                ?: getString(R.string.notification_default_summary)
+            val holdWakeLock = intent.getBooleanExtra(EXTRA_HOLD_WAKELOCK, false)
 
-        val notification = buildNotification(count, summary)
-        startForegroundCompat(notification)
+            // Guarantee foreground promotion immediately on API 26+ before returning from onStartCommand
+            startForegroundCompat(buildNotification(count, summary))
 
-        if (count <= 0) {
-            releaseWakeLock()
-            stopForegroundCompat()
-            stopSelf()
-        } else {
-            syncWakeLock(holdWakeLock)
+            if (count <= 0) {
+                clearSessionAndStop()
+            } else {
+                updateSessionState(count, summary)
+                syncWakeLock(holdWakeLock)
+            }
+            return START_NOT_STICKY
         }
 
-        return START_NOT_STICKY
+        return super.onStartCommand(intent, flags, startId)
     }
-
-    override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         PlaybackControlBus.onStopAllRequested?.invoke()
-        releaseWakeLock()
-        stopForegroundCompat()
-        stopSelf()
+        clearSessionAndStop()
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
         cancelPendingFlush()
         releaseWakeLock()
+        mediaSession?.run {
+            release()
+        }
+        mediaSession = null
+        sessionPlayer?.release()
+        sessionPlayer = null
         if (runningInstance === this) {
             runningInstance = null
         }
@@ -207,6 +289,30 @@ class PlaybackService : Service() {
         lastSummary = ""
         lastHoldWakeLock = false
         super.onDestroy()
+    }
+
+    private fun updateSessionState(activeCount: Int, summary: String) {
+        val title = getString(R.string.notification_title, activeCount)
+        sessionPlayer?.updateMixState(
+            count = activeCount,
+            title = title,
+            summary = summary,
+            playing = true
+        )
+        mediaSession?.let { session ->
+            try {
+                onUpdateNotification(session, /* startInForegroundRequired = */ true)
+            } catch (_: Exception) {
+                updateNotificationInPlace(activeCount, summary)
+            }
+        }
+    }
+
+    internal fun clearSessionAndStop() {
+        releaseWakeLock()
+        sessionPlayer?.clearMixState()
+        stopForegroundCompat()
+        stopSelf()
     }
 
     private fun updateNotificationInPlace(activeCount: Int, summary: String) {
@@ -280,10 +386,10 @@ class PlaybackService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Ambient Sound Playback",
+                getString(R.string.playback_channel_name),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Controls active DriftSound sleep mixes"
+                description = getString(R.string.playback_channel_description)
                 setShowBadge(false)
             }
             val manager = getSystemService(NotificationManager::class.java)
@@ -312,14 +418,14 @@ class PlaybackService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_driftsound)
-            .setContentTitle("DriftSound • $activeCount active")
+            .setContentTitle(getString(R.string.notification_title, activeCount))
             .setContentText(summary)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(openAppIntent)
-            .addAction(android.R.drawable.ic_media_pause, "Stop All", stopIntent)
+            .addAction(android.R.drawable.ic_media_pause, getString(R.string.action_stop_all), stopIntent)
             .build()
     }
 }

@@ -31,10 +31,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.brgvlabs.driftsound.R
 
 @Composable
 fun SleepTimerDialog(
@@ -59,7 +61,7 @@ fun SleepTimerDialog(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "Sleep Timer",
+                    text = stringResource(R.string.label_sleep_timer),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -68,7 +70,7 @@ fun SleepTimerDialog(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Audio fades gently over the last 30 seconds, then stops playback and exits OLED Bedside Sleep Mode.",
+                    text = stringResource(R.string.sleep_timer_description),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -91,19 +93,19 @@ fun SleepTimerDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Bedtime,
-                                contentDescription = "Start OLED Sleep Mode",
+                                contentDescription = stringResource(R.string.sleep_timer_start_oled),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(
-                                    text = "Start OLED Sleep Mode",
+                                    text = stringResource(R.string.sleep_timer_start_oled),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Auto-ends when timer finishes",
+                                    text = stringResource(R.string.sleep_timer_auto_end_hint),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -145,7 +147,7 @@ fun SleepTimerDialog(
                                         .testTag("timer_option_$min"),
                                     shape = RoundedCornerShape(14.dp)
                                 ) {
-                                    Text(text = "$min Mins")
+                                    Text(text = stringResource(R.string.sleep_timer_preset_minutes, min))
                                 }
                             }
                             if (rowMinutes.size == 1) {
@@ -169,14 +171,14 @@ fun SleepTimerDialog(
                                 onDismiss()
                             }
                         ) {
-                            Text("Cancel Timer", color = MaterialTheme.colorScheme.error)
+                            Text(stringResource(R.string.sleep_timer_cancel), color = MaterialTheme.colorScheme.error)
                         }
                     } else {
                         Spacer(modifier = Modifier.width(1.dp))
                     }
 
                     Button(onClick = onDismiss) {
-                        Text("Close")
+                        Text(stringResource(R.string.action_close))
                     }
                 }
             }

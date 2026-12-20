@@ -66,7 +66,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +77,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.brgvlabs.driftsound.R
 import com.brgvlabs.driftsound.data.model.SynthPreset
 import com.brgvlabs.driftsound.dsp.DspNoiseProcessor
 import com.brgvlabs.driftsound.dsp.SynthNoiseColor
@@ -89,7 +92,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 private data class BuiltInSleepProfile(
-    val title: String,
+    @StringRes val titleRes: Int,
     val color: SynthNoiseColor,
     val hpfHz: Float,
     val lpfHz: Float
@@ -109,12 +112,12 @@ fun SynthScreen(
 
     val builtInProfiles = remember {
         listOf(
-            BuiltInSleepProfile("Deep Sub-Bass", SynthNoiseColor.BROWN, 25f, 420f),
-            BuiltInSleepProfile("Cozy Rumble", SynthNoiseColor.BROWN, 35f, 750f),
-            BuiltInSleepProfile("Rain-Like Hiss", SynthNoiseColor.PINK, 320f, 4200f),
-            BuiltInSleepProfile("Tinnitus Mask", SynthNoiseColor.PINK, 450f, 9200f),
-            BuiltInSleepProfile("Soft Box Fan", SynthNoiseColor.WHITE, 80f, 1800f),
-            BuiltInSleepProfile("Full Spectrum", SynthNoiseColor.WHITE, 20f, 16000f)
+            BuiltInSleepProfile(R.string.synth_profile_deep_sub, SynthNoiseColor.BROWN, 25f, 420f),
+            BuiltInSleepProfile(R.string.synth_profile_cozy_rumble, SynthNoiseColor.BROWN, 35f, 750f),
+            BuiltInSleepProfile(R.string.synth_profile_rain_hiss, SynthNoiseColor.PINK, 320f, 4200f),
+            BuiltInSleepProfile(R.string.synth_profile_tinnitus_mask, SynthNoiseColor.PINK, 450f, 9200f),
+            BuiltInSleepProfile(R.string.synth_profile_soft_fan, SynthNoiseColor.WHITE, 80f, 1800f),
+            BuiltInSleepProfile(R.string.synth_profile_full_spectrum, SynthNoiseColor.WHITE, 20f, 16000f)
         )
     }
 
@@ -145,7 +148,7 @@ fun SynthScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "DSP Noise Synth",
+                            text = stringResource(R.string.label_dsp_noise_synth),
                             style = MaterialTheme.typography.headlineMedium,
                             color = MaterialTheme.colorScheme.onBackground
                         )
@@ -169,7 +172,7 @@ fun SynthScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Timer,
-                                contentDescription = "Sleep Timer",
+                                contentDescription = stringResource(R.string.label_sleep_timer),
                                 tint = if (timerSecondsLeft > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -187,12 +190,14 @@ fun SynthScreen(
                         ) {
                             Icon(
                                 imageVector = if (synthState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (synthState.isPlaying) "Pause Synth" else "Play Synth",
+                                contentDescription = stringResource(
+                                    if (synthState.isPlaying) R.string.cd_pause_synth else R.string.cd_play_synth
+                                ),
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (synthState.isPlaying) "Stop" else "Play",
+                                text = stringResource(if (synthState.isPlaying) R.string.action_stop else R.string.action_play),
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -216,13 +221,13 @@ fun SynthScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Default.GraphicEq,
-                                    contentDescription = "Frequency Response",
+                                    contentDescription = stringResource(R.string.cd_frequency_response),
                                     tint = accentColor,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Filter Frequency Curve (20 Hz – 16 kHz)",
+                                    text = stringResource(R.string.synth_filter_curve_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -274,7 +279,7 @@ fun SynthScreen(
             // Noise Color Selector (White, Pink, Brown)
             item {
                 Text(
-                    text = "Noise Color Spectrum",
+                    text = stringResource(R.string.synth_noise_color_title),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -353,12 +358,12 @@ fun SynthScreen(
                             ) {
                                 Column {
                                     Text(
-                                        text = "High-Pass Filter (Low Cut)",
+                                        text = stringResource(R.string.synth_hpf_title),
                                         style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Cuts deep rumble below cutoff",
+                                        text = stringResource(R.string.synth_hpf_subtitle),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -401,12 +406,12 @@ fun SynthScreen(
                             ) {
                                 Column {
                                     Text(
-                                        text = "Low-Pass Filter (High Cut)",
+                                        text = stringResource(R.string.synth_lpf_title),
                                         style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Softens sharp treble hiss above cutoff",
+                                        text = stringResource(R.string.synth_lpf_subtitle),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -447,7 +452,7 @@ fun SynthScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = "Synth Volume",
+                                contentDescription = stringResource(R.string.cd_synth_volume),
                                 tint = accentColor,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -466,7 +471,7 @@ fun SynthScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "${(synthState.volume * 100).toInt()}%",
+                                text = stringResource(R.string.label_percent, (synthState.volume * 100).toInt()),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -483,11 +488,11 @@ fun SynthScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.BookmarkAdd,
-                                    contentDescription = "Save Sleep Frequency",
+                                    contentDescription = stringResource(R.string.cd_save_sleep_frequency),
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Save Frequency Preset")
+                                Text(stringResource(R.string.synth_save_preset_button))
                             }
                         }
                     }
@@ -497,7 +502,7 @@ fun SynthScreen(
             // Sleep Frequency Quick Profiles
             item {
                 Text(
-                    text = "Tuned Sleep Frequency Profiles",
+                    text = stringResource(R.string.synth_profiles_title),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -509,6 +514,7 @@ fun SynthScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     builtInProfiles.forEach { profile ->
+                        val profileTitle = stringResource(profile.titleRes)
                         AssistChip(
                             onClick = {
                                 viewModel.applySynthFrequencyProfile(
@@ -518,11 +524,11 @@ fun SynthScreen(
                                     autoStart = true
                                 )
                             },
-                            label = { Text(profile.title) },
+                            label = { Text(profileTitle) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Default.Tune,
-                                    contentDescription = profile.title,
+                                    contentDescription = profileTitle,
                                     modifier = Modifier.size(16.dp),
                                     tint = accentColor
                                 )
@@ -539,7 +545,7 @@ fun SynthScreen(
             if (savedPresets.isNotEmpty()) {
                 item {
                     Text(
-                        text = "Your Saved Sleep Frequencies",
+                        text = stringResource(R.string.synth_saved_presets_title),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -567,7 +573,7 @@ fun SynthScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Save Custom Sleep Frequency",
+                        text = stringResource(R.string.synth_dialog_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -581,7 +587,7 @@ fun SynthScreen(
                     OutlinedTextField(
                         value = presetName,
                         onValueChange = { presetName = it },
-                        label = { Text("Name (e.g., Warm Bedtime Rumble)") },
+                        label = { Text(stringResource(R.string.synth_dialog_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -591,7 +597,7 @@ fun SynthScreen(
                         horizontalArrangement = Arrangement.End
                     ) {
                         TextButton(onClick = { showSaveDialog = false }) {
-                            Text("Cancel")
+                            Text(stringResource(R.string.action_cancel))
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Button(
@@ -603,7 +609,7 @@ fun SynthScreen(
                                 }
                             }
                         ) {
-                            Text("Save")
+                            Text(stringResource(R.string.action_save))
                         }
                     }
                 }
@@ -776,7 +782,7 @@ private fun SavedSynthPresetCard(
                 IconButton(onClick = onDelete) {
                     Icon(
                         imageVector = Icons.Default.Delete,
-                        contentDescription = "Delete preset",
+                        contentDescription = stringResource(R.string.action_delete_preset),
                         tint = MaterialTheme.colorScheme.error
                     )
                 }
@@ -786,11 +792,11 @@ private fun SavedSynthPresetCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
-                        contentDescription = "Play preset",
+                        contentDescription = stringResource(R.string.cd_play_preset),
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Play")
+                    Text(stringResource(R.string.action_play))
                 }
             }
         }

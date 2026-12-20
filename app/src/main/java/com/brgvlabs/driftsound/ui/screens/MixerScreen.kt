@@ -46,10 +46,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.brgvlabs.driftsound.R
 import com.brgvlabs.driftsound.data.model.CustomMix
 import com.brgvlabs.driftsound.data.repository.SoundRepositoryImpl
 import com.brgvlabs.driftsound.ui.components.EyeCareDialogCard
@@ -82,12 +84,12 @@ fun MixerScreen(
         ) {
             item {
                 Text(
-                    text = "Sound Mixer Studio",
+                    text = stringResource(R.string.mixer_title),
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Blend up to 4 ambient sounds simultaneously with independent volumes.",
+                    text = stringResource(R.string.mixer_subtitle),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -117,27 +119,27 @@ fun MixerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.BarChart,
-                                contentDescription = "Weekly Sleep Statistics",
+                                contentDescription = stringResource(R.string.cd_weekly_sleep_stats),
                                 tint = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "Weekly Sleep Statistics",
+                                    text = stringResource(R.string.mixer_stats_card_title),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Charts & sound usage history",
+                                    text = stringResource(R.string.mixer_stats_card_subtitle),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                         Text(
-                            text = "View",
+                            text = stringResource(R.string.action_view),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.secondary
@@ -163,9 +165,9 @@ fun MixerScreen(
                         ) {
                             Text(
                                 text = if (synthState.isPlaying) {
-                                    "Currently Playing ($totalActiveCount)"
+                                    stringResource(R.string.mixer_playing_count, totalActiveCount)
                                 } else {
-                                    "Currently Playing (${activeMix.size}/4)"
+                                    stringResource(R.string.mixer_playing_of_max, activeMix.size)
                                 },
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onSurface
@@ -181,11 +183,11 @@ fun MixerScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Stop,
-                                        contentDescription = "Stop All",
+                                        contentDescription = stringResource(R.string.action_stop_all),
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Stop All")
+                                    Text(stringResource(R.string.action_stop_all))
                                 }
                             }
                         }
@@ -202,18 +204,18 @@ fun MixerScreen(
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Icon(
                                         imageVector = Icons.Default.GraphicEq,
-                                        contentDescription = "No Active Mix",
+                                        contentDescription = stringResource(R.string.cd_no_active_mix),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(40.dp)
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Text(
-                                        text = "No active sounds playing.",
+                                        text = stringResource(R.string.mixer_empty_active),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = "Tap sounds on Explore or Synth to blend them.",
+                                        text = stringResource(R.string.mixer_empty_active_hint),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                     )
@@ -233,7 +235,7 @@ fun MixerScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "${synthState.noiseColor.label} Noise Synth",
+                                            text = stringResource(R.string.label_noise_synth_named, synthState.noiseColor.label),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.secondary
@@ -245,7 +247,7 @@ fun MixerScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Delete,
-                                                contentDescription = "Stop Noise Synth",
+                                                contentDescription = stringResource(R.string.cd_stop_noise_synth),
                                                 tint = MaterialTheme.colorScheme.error
                                             )
                                         }
@@ -257,7 +259,7 @@ fun MixerScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                            contentDescription = "Synth Volume",
+                                            contentDescription = stringResource(R.string.cd_synth_volume),
                                             tint = MaterialTheme.colorScheme.secondary,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -270,7 +272,7 @@ fun MixerScreen(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "${(synthState.volume * 100).toInt()}%",
+                                            text = stringResource(R.string.label_percent, (synthState.volume * 100).toInt()),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -302,7 +304,7 @@ fun MixerScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Delete,
-                                                contentDescription = "Remove ${activeState.sound.displayName}",
+                                                contentDescription = stringResource(R.string.cd_remove_named_sound, activeState.sound.displayName),
                                                 tint = MaterialTheme.colorScheme.error
                                             )
                                         }
@@ -314,7 +316,7 @@ fun MixerScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                            contentDescription = "Volume",
+                                            contentDescription = stringResource(R.string.label_volume),
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -327,7 +329,7 @@ fun MixerScreen(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "${(activeState.volume * 100).toInt()}%",
+                                            text = stringResource(R.string.label_percent, (activeState.volume * 100).toInt()),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -349,11 +351,11 @@ fun MixerScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Save,
-                                            contentDescription = "Save Sound Mix",
+                                            contentDescription = stringResource(R.string.action_save_sound_mix),
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Save Sound Mix")
+                                        Text(stringResource(R.string.action_save_sound_mix))
                                     }
                                 }
                             }
@@ -365,7 +367,7 @@ fun MixerScreen(
             // Saved Presets Section
             item {
                 Text(
-                    text = "Saved Mix Presets",
+                    text = stringResource(R.string.mixer_saved_presets_title),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -379,7 +381,7 @@ fun MixerScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
                         Text(
-                            text = "No saved presets yet. Blend sounds above and tap 'Save Sound Mix' to keep your favorite combinations.",
+                            text = stringResource(R.string.mixer_empty_presets),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(16.dp)
@@ -409,7 +411,7 @@ fun MixerScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Save Sound Preset",
+                        text = stringResource(R.string.dialog_save_preset_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -417,7 +419,7 @@ fun MixerScreen(
                     OutlinedTextField(
                         value = mixNameText,
                         onValueChange = { mixNameText = it },
-                        label = { Text("Preset Name (e.g., Heavy Rain & Fire)") },
+                        label = { Text(stringResource(R.string.dialog_save_preset_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -427,7 +429,7 @@ fun MixerScreen(
                         horizontalArrangement = Arrangement.End
                     ) {
                         TextButton(onClick = { showSaveDialog = false }) {
-                            Text("Cancel")
+                            Text(stringResource(R.string.action_cancel))
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Button(
@@ -439,7 +441,7 @@ fun MixerScreen(
                                 }
                             }
                         ) {
-                            Text("Save")
+                            Text(stringResource(R.string.action_save))
                         }
                     }
                 }
@@ -476,7 +478,7 @@ fun CustomMixItemCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "$soundCount combined sounds",
+                    text = stringResource(R.string.mixer_combined_sounds, soundCount),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -486,7 +488,7 @@ fun CustomMixItemCard(
                 IconButton(onClick = onDeleteMix) {
                     Icon(
                         imageVector = Icons.Default.Delete,
-                        contentDescription = "Delete preset",
+                        contentDescription = stringResource(R.string.action_delete_preset),
                         tint = MaterialTheme.colorScheme.error
                     )
                 }
@@ -498,11 +500,11 @@ fun CustomMixItemCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
-                        contentDescription = "Play Mix",
+                        contentDescription = stringResource(R.string.cd_play_mix),
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Play")
+                    Text(stringResource(R.string.action_play))
                 }
             }
         }

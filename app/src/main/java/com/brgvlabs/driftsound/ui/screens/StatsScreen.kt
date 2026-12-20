@@ -64,6 +64,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +76,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.brgvlabs.driftsound.R
 import com.brgvlabs.driftsound.data.model.UsageSession
 import com.brgvlabs.driftsound.ui.components.EyeCareDialogCard
 import com.brgvlabs.driftsound.ui.stats.CategoryUsageSummary
@@ -150,21 +153,21 @@ fun StatsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = stringResource(R.string.action_back),
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Sleep Statistics",
+                                text = stringResource(R.string.stats_title),
                                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onBackground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "7-day relaxation habits & history",
+                                text = stringResource(R.string.stats_subtitle),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -184,7 +187,7 @@ fun StatsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DeleteSweep,
-                                contentDescription = "Clear usage history",
+                                contentDescription = stringResource(R.string.cd_clear_usage_history),
                                 tint = MaterialTheme.colorScheme.error
                             )
                         }
@@ -207,14 +210,14 @@ fun StatsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.GraphicEq,
-                                contentDescription = "Active audio session",
+                                contentDescription = stringResource(R.string.cd_active_audio_session),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             val count = activeMix.size + if (synthState.isPlaying) 1 else 0
                             Text(
-                                text = "Tracking $count active sound${if (count > 1) "s" else ""} — logged when paused or timer completes.",
+                                text = pluralStringResource(R.plurals.stats_tracking_active, count, count),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -230,20 +233,20 @@ fun StatsScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     StatKpiCard(
-                        label = "Weekly Rest",
+                        label = stringResource(R.string.stats_kpi_weekly_rest),
                         value = SleepStatsCalculator.formatDurationHuman(summary.totalSeconds),
                         accentColor = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f)
                     )
                     StatKpiCard(
-                        label = "Sessions",
+                        label = stringResource(R.string.stats_kpi_sessions),
                         value = "${summary.totalSessions}",
                         accentColor = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.weight(1f)
                     )
                     StatKpiCard(
-                        label = "Favorite",
-                        value = summary.topCategory ?: "None",
+                        label = stringResource(R.string.stats_kpi_favorite),
+                        value = summary.topCategory ?: stringResource(R.string.stats_value_none),
                         accentColor = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.weight(1f)
                     )
@@ -288,20 +291,20 @@ fun StatsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.History,
-                            contentDescription = "Sound usage history",
+                            contentDescription = stringResource(R.string.cd_sound_usage_history),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Sound Usage History",
+                            text = stringResource(R.string.stats_history_title),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onBackground
                         )
                     }
                     if (recentSessions.isNotEmpty()) {
                         Text(
-                            text = "${recentSessions.size} logged",
+                            text = stringResource(R.string.stats_history_logged_count, recentSessions.size),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -324,20 +327,20 @@ fun StatsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.NightsStay,
-                                contentDescription = "No sessions yet",
+                                contentDescription = stringResource(R.string.cd_no_sessions_yet),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(34.dp)
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "No Completed Sessions Yet",
+                                text = stringResource(R.string.stats_empty_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Play any sleep soundscape or DSP noise for a few seconds and stop it—or let a sleep timer finish—to visualize your habits here.",
+                                text = stringResource(R.string.stats_empty_body),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -362,14 +365,14 @@ fun StatsScreen(
                         .padding(22.dp)
                 ) {
                     Text(
-                        text = "Clear Sleep History?",
+                        text = stringResource(R.string.stats_clear_dialog_title),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "This permanently removes all logged sleep statistics and sound usage records from this device.",
+                        text = stringResource(R.string.stats_clear_dialog_body),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -379,7 +382,7 @@ fun StatsScreen(
                         horizontalArrangement = Arrangement.End
                     ) {
                         TextButton(onClick = { showClearDialog = false }) {
-                            Text("Cancel")
+                            Text(stringResource(R.string.action_cancel))
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         TextButton(
@@ -388,7 +391,7 @@ fun StatsScreen(
                                 showClearDialog = false
                             }
                         ) {
-                            Text("Clear", color = MaterialTheme.colorScheme.error)
+                            Text(stringResource(R.string.action_clear), color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -479,18 +482,18 @@ private fun WeeklyBarChartCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Daily Relaxation (Minutes)",
+                        text = stringResource(R.string.stats_bar_chart_title),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Tap a day bar to inspect breakdown",
+                        text = stringResource(R.string.stats_bar_chart_subtitle),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Text(
-                    text = "Max ${yAxisMaxMinutes.toInt()}m",
+                    text = stringResource(R.string.stats_bar_chart_max, yAxisMaxMinutes.toInt()),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -634,9 +637,14 @@ private fun WeeklyBarChartCard(
                             )
                             Text(
                                 text = if (selectedDay.topSoundName != null) {
-                                    "${selectedDay.sessionCount} session${if (selectedDay.sessionCount != 1) "s" else ""} • Top: ${selectedDay.topSoundName}"
+                                    pluralStringResource(
+                                        R.plurals.stats_day_sessions_top,
+                                        selectedDay.sessionCount,
+                                        selectedDay.sessionCount,
+                                        selectedDay.topSoundName
+                                    )
                                 } else {
-                                    "No listening sessions logged"
+                                    stringResource(R.string.stats_day_no_sessions)
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -687,12 +695,12 @@ private fun WeeklyTrendAreaChartCard(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "Relaxation Habit Trend",
+                text = stringResource(R.string.stats_trend_title),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "7-day smooth nightly rest curve",
+                text = stringResource(R.string.stats_trend_subtitle),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -834,7 +842,7 @@ private fun CategoryBreakdownCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Sound Category Mix",
+                text = stringResource(R.string.stats_category_mix_title),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -887,7 +895,11 @@ private fun CategoryBreakdownCard(
                         )
                     }
                     Text(
-                        text = "${SleepStatsCalculator.formatDurationHuman(item.totalSeconds)} • $pct%",
+                        text = stringResource(
+                            R.string.stats_category_value,
+                            SleepStatsCalculator.formatDurationHuman(item.totalSeconds),
+                            pct
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -973,13 +985,13 @@ private fun UsageHistoryRow(session: UsageSession) {
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Timer,
-                                contentDescription = "Completed with sleep timer",
+                                contentDescription = stringResource(R.string.cd_completed_with_timer),
                                 tint = MaterialTheme.colorScheme.tertiary,
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "Timer",
+                                text = stringResource(R.string.label_timer_short),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.tertiary
                             )

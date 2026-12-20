@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.sleepSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -39,6 +40,7 @@ class SleepPreferencesStore(private val context: Context) {
         val WARM_EYE_CARE_TINT = floatPreferencesKey("warm_eye_care_tint")
         val ANIMATED_GRADIENT = booleanPreferencesKey("animated_gradient")
         val GRADIENT_THEME = stringPreferencesKey("gradient_theme")
+        val NOTIFICATION_PROMPT_SHOWN = booleanPreferencesKey("notification_prompt_shown")
     }
 
     val settingsFlow: Flow<SleepAppearanceSettings> = context.sleepSettingsDataStore.data
@@ -80,5 +82,15 @@ class SleepPreferencesStore(private val context: Context) {
 
     suspend fun setGradientTheme(theme: SleepGradientTheme) {
         context.sleepSettingsDataStore.edit { it[Keys.GRADIENT_THEME] = theme.name }
+    }
+
+    suspend fun hasShownNotificationPrompt(): Boolean {
+        return context.sleepSettingsDataStore.data
+            .catch { emit(androidx.datastore.preferences.core.emptyPreferences()) }
+            .first()[Keys.NOTIFICATION_PROMPT_SHOWN] ?: false
+    }
+
+    suspend fun markNotificationPromptShown() {
+        context.sleepSettingsDataStore.edit { it[Keys.NOTIFICATION_PROMPT_SHOWN] = true }
     }
 }

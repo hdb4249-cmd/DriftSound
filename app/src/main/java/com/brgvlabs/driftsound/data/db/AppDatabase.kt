@@ -24,7 +24,7 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
-        private val MIGRATION_1_2 = object : Migration(1, 2) {
+        internal val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     """
@@ -42,7 +42,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_2_3 = object : Migration(2, 3) {
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     """
@@ -53,7 +53,7 @@ abstract class AppDatabase : RoomDatabase() {
                         `category` TEXT NOT NULL,
                         `startedAtMillis` INTEGER NOT NULL,
                         `durationSeconds` INTEGER NOT NULL,
-                        `completedWithTimer` INTEGER NOT NULL DEFAULT 0
+                        `completedWithTimer` INTEGER NOT NULL
                     )
                     """.trimIndent()
                 )
