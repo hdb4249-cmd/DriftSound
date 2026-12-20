@@ -38,7 +38,7 @@
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
--keep enum com.example.** { *; }
+-keep enum com.brgvlabs.driftsound.** { *; }
 
 # Keep Room Entities & DAOs needed for SQLite schema mapping
 -keep class * extends androidx.room.RoomDatabase
