@@ -3,6 +3,8 @@ package com.brgvlabs.driftsound.ui.components
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -65,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -136,7 +139,7 @@ fun BedsideSleepModeOverlay(
 
         val context = LocalContext.current
         val density = LocalDensity.current
-        val is24Hour = DateFormat.is24HourFormat(context)
+        var is24Hour by remember { mutableStateOf(DateFormat.is24HourFormat(context)) }
         val lifecycleOwner = LocalLifecycleOwner.current
 
         LaunchedEffect(visible, lifecycleOwner) {
@@ -145,11 +148,13 @@ fun BedsideSleepModeOverlay(
                 showControlsDrawer = false
                 hasShownTapToShowHint = false
                 showTapToShowHint = false
+                is24Hour = DateFormat.is24HourFormat(context)
             }
             if (!visible) return@LaunchedEffect
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
                     nowMillis = System.currentTimeMillis()
+                    is24Hour = DateFormat.is24HourFormat(context)
                     delay(15_000L)
                 }
             }
@@ -421,7 +426,7 @@ fun BedsideSleepModeOverlay(
 
                         if (timerSecondsLeft > 0) {
                             Spacer(modifier = Modifier.height(10.dp))
-                            val targetEndMillis = nowMillis + timerSecondsLeft * 1000L
+                            val targetEndMillis = System.currentTimeMillis() + timerSecondsLeft * 1000L
                             val endTimeText = remember(targetEndMillis / 60_000L, is24Hour) {
                                 val pattern = if (is24Hour) "HH:mm" else "h:mm a"
                                 SimpleDateFormat(pattern, Locale.getDefault())
@@ -442,18 +447,19 @@ fun BedsideSleepModeOverlay(
                             }
                         }
 
-                        AnimatedVisibility(
-                            visible = showTapToShowHint,
-                            enter = fadeIn(),
-                            exit = fadeOut()
-                        ) {
-                            Text(
-                                text = stringResource(R.string.sleep_mode_tap_to_show),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                modifier = Modifier.padding(top = 12.dp)
-                            )
-                        }
+                        val tapToShowHintAlpha by animateFloatAsState(
+                            targetValue = if (showTapToShowHint) 1f else 0f,
+                            animationSpec = tween(durationMillis = 350),
+                            label = "tap_to_show_hint_alpha"
+                        )
+                        Text(
+                            text = stringResource(R.string.sleep_mode_tap_to_show),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            modifier = Modifier
+                                .padding(top = 12.dp)
+                                .alpha(tapToShowHintAlpha)
+                        )
                     }
 
                     // Bottom: Collapsible Scene & Glow Drawer + Large Sleepy-Thumb Action Pills
