@@ -308,12 +308,12 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Keep active overnight sleep audio running when the user clears DriftSound from Recents.
-        // Only tear down the service if nothing is actively playing.
+        // Keep active and transiently paused sleep audio running when the user clears DriftSound
+        // from Recents. Only tear down (and invoke Media3's default handler) if idle or stopping.
         if (lastActiveCount <= 0 || isStopping) {
             clearSessionAndStop(latestStartId, force = true)
+            super.onTaskRemoved(rootIntent)
         }
-        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {

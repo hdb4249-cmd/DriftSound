@@ -275,10 +275,7 @@ fun SoundCard(
                     )
                     IconButton(
                         onClick = { showAttributionDialog = true },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(28.dp)
-                            .testTag("credit_info_button_${sound.id}")
+                        modifier = Modifier.testTag("credit_info_button_${sound.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Info,
