@@ -37,8 +37,8 @@ private class ActiveSessionMeta(
     val soundId: String,
     val soundName: String,
     val category: String,
-    val startedAtMillis: Long,
-    val startedAtElapsedRealtimeMs: Long,
+    @Volatile var startedAtMillis: Long,
+    @Volatile var startedAtElapsedRealtimeMs: Long,
     val writeMutex: Mutex = Mutex(),
     @Volatile var persistedRowId: Int = 0,
     var lastPersistedDurationSeconds: Long = 0L,
@@ -205,12 +205,14 @@ class PlaybackSessionManager private constructor(appContext: Context) {
         completedWithTimer: Boolean,
         isFinal: Boolean
     ) {
-        val durationSec = ((endedAtElapsedMs - meta.startedAtElapsedRealtimeMs) / 1000L).coerceAtLeast(0L)
-        if (durationSec < MIN_LOGGED_SESSION_SECONDS) return
+        val initialDurationSec = ((endedAtElapsedMs - meta.startedAtElapsedRealtimeMs) / 1000L).coerceAtLeast(0L)
+        if (initialDurationSec < MIN_LOGGED_SESSION_SECONDS) return
         ioScope.launch {
             withContext(NonCancellable) {
                 meta.writeMutex.withLock {
                     if (meta.isFinalized) return@withLock
+                    val durationSec = ((endedAtElapsedMs - meta.startedAtElapsedRealtimeMs) / 1000L).coerceAtLeast(0L)
+                    if (durationSec < MIN_LOGGED_SESSION_SECONDS) return@withLock
                     if (!isFinal && durationSec <= meta.lastPersistedDurationSeconds) return@withLock
 
                     val safeDuration = maxOf(durationSec, meta.lastPersistedDurationSeconds)
@@ -235,6 +237,29 @@ class PlaybackSessionManager private constructor(appContext: Context) {
                             meta.isFinalized = true
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /**
+     * Resets persisted row IDs and start timestamps for all currently playing sessions inside
+     * their write mutexes so clearing usage history never resurrects pre-clear durations on the
+     * next checkpoint or stop.
+     */
+    suspend fun resetActiveSessionCheckpoints() = withContext(NonCancellable) {
+        val nowWallMs = System.currentTimeMillis()
+        val nowElapsedMs = SystemClock.elapsedRealtime()
+        val snapshot = withContext(Dispatchers.Main.immediate) {
+            activeSessionStarts.values.toList()
+        }
+        snapshot.forEach { meta ->
+            meta.writeMutex.withLock {
+                if (!meta.isFinalized) {
+                    meta.persistedRowId = 0
+                    meta.lastPersistedDurationSeconds = 0L
+                    meta.startedAtMillis = nowWallMs
+                    meta.startedAtElapsedRealtimeMs = nowElapsedMs
                 }
             }
         }
@@ -287,12 +312,11 @@ class PlaybackSessionManager private constructor(appContext: Context) {
             playerEngine.setExternalSynthStatus(false, null)
         } else {
             applySynthParamsToEngine(current)
-            noiseSynthesizer.setTransientPaused(false)
-            noiseSynthesizer.start()
-            startOrRotateSynthSession(current.noiseColor)
             val updated = current.copy(isPlaying = true)
             _synthState.value = updated
             playerEngine.setExternalSynthStatus(true, formatSynthSummary(updated))
+            noiseSynthesizer.start(startPaused = playerEngine.isTransientlyPausedForFocus())
+            startOrRotateSynthSession(current.noiseColor)
         }
     }
 
@@ -372,14 +396,16 @@ class PlaybackSessionManager private constructor(appContext: Context) {
         )
         _synthState.value = updated
         applySynthParamsToEngine(updated)
-        if (shouldPlay && !noiseSynthesizer.isRunning()) {
-            noiseSynthesizer.setTransientPaused(false)
-            noiseSynthesizer.start()
-        }
         if (shouldPlay) {
-            startOrRotateSynthSession(color)
             synthNotificationDebounceJob?.cancel()
             playerEngine.setExternalSynthStatus(true, formatSynthSummary(updated))
+            val startPaused = playerEngine.isTransientlyPausedForFocus()
+            if (!noiseSynthesizer.isRunning()) {
+                noiseSynthesizer.start(startPaused = startPaused)
+            } else {
+                noiseSynthesizer.setTransientPaused(startPaused)
+            }
+            startOrRotateSynthSession(color)
         }
     }
 

@@ -13,7 +13,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -996,35 +998,43 @@ class SoundRepositoryImpl(
             try {
                 val request = Request.Builder().url(url).build()
                 var withinLimit = false
-                AudioNetworkClient.okHttpClient.newCall(request).execute().use { response ->
-                    val contentType = response.header("Content-Type")?.lowercase(Locale.ROOT).orEmpty()
-                    val contentLength = response.body?.contentLength() ?: -1L
-                    if (response.isSuccessful && !contentType.contains("text/html") &&
-                        contentLength <= MAX_REMOTE_AUDIO_BYTES
-                    ) {
-                        response.body?.byteStream()?.use { input ->
-                            FileOutputStream(tempFile).use { output ->
-                                val buffer = ByteArray(8192)
-                                var totalRead = 0L
-                                var aborted = false
-                                while (true) {
-                                    if (cacheGeneration.get() != startGen) {
-                                        aborted = true
-                                        break
+                val call = AudioNetworkClient.okHttpClient.newCall(request)
+                val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { cause ->
+                    if (cause != null) call.cancel()
+                }
+                try {
+                    call.execute().use { response ->
+                        val contentType = response.header("Content-Type")?.lowercase(Locale.ROOT).orEmpty()
+                        val contentLength = response.body?.contentLength() ?: -1L
+                        if (response.isSuccessful && !contentType.contains("text/html") &&
+                            contentLength <= MAX_REMOTE_AUDIO_BYTES
+                        ) {
+                            response.body?.byteStream()?.use { input ->
+                                FileOutputStream(tempFile).use { output ->
+                                    val buffer = ByteArray(8192)
+                                    var totalRead = 0L
+                                    var aborted = false
+                                    while (true) {
+                                        if (cacheGeneration.get() != startGen) {
+                                            aborted = true
+                                            break
+                                        }
+                                        val read = input.read(buffer)
+                                        if (read == -1) break
+                                        totalRead += read
+                                        if (totalRead > MAX_REMOTE_AUDIO_BYTES) {
+                                            aborted = true
+                                            break
+                                        }
+                                        output.write(buffer, 0, read)
                                     }
-                                    val read = input.read(buffer)
-                                    if (read == -1) break
-                                    totalRead += read
-                                    if (totalRead > MAX_REMOTE_AUDIO_BYTES) {
-                                        aborted = true
-                                        break
-                                    }
-                                    output.write(buffer, 0, read)
+                                    withinLimit = !aborted && totalRead >= 64L
                                 }
-                                withinLimit = !aborted && totalRead >= 64L
                             }
                         }
                     }
+                } finally {
+                    cancelHandle.dispose()
                 }
                 if (withinLimit && cacheGeneration.get() == startGen && isValidAudioFile(tempFile)) {
                     if (targetFile.exists()) targetFile.delete()

@@ -239,11 +239,11 @@ class RealtimeNoiseSynthesizer {
         transientPaused.set(paused)
     }
 
-    fun start() {
+    fun start(startPaused: Boolean = false) {
         val existing = currentSessionRef.get()
         if (existing != null && !existing.stopRequested.get()) return
 
-        transientPaused.set(false)
+        transientPaused.set(startPaused)
         val session = SynthSession()
         val previous = currentSessionRef.getAndSet(session)
         previous?.stopRequested?.set(true)
@@ -304,12 +304,15 @@ class RealtimeNoiseSynthesizer {
             if (session.stopRequested.get()) {
                 return
             }
-            track.play()
+            var wasPaused = transientPaused.get()
+            if (!wasPaused) {
+                track.play()
+            }
 
             val processor = DspNoiseProcessor(sampleRate = SAMPLE_RATE.toDouble())
             val floatBuf = FloatArray(CHUNK_SAMPLES)
             val shortBuf = ShortArray(CHUNK_SAMPLES)
-            var wasPaused = false
+            var writeFailed = false
 
             while (!session.stopRequested.get()) {
                 if (transientPaused.get()) {
@@ -335,6 +338,7 @@ class RealtimeNoiseSynthesizer {
                     try {
                         track.play()
                     } catch (_: Exception) {
+                        writeFailed = true
                         break
                     }
                 }
@@ -352,14 +356,14 @@ class RealtimeNoiseSynthesizer {
                 }
                 val written = track.write(shortBuf, 0, CHUNK_SAMPLES)
                 if (written < 0) {
+                    writeFailed = true
                     break
                 }
             }
 
-            // Click-free ~10ms linear fade-out before stopping the AudioTrack
-            if (!wasPaused && track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                writeFadeOutChunk(track, processor, floatBuf, shortBuf)
-                drainedFadeOut = true
+            // Click-free ~10ms linear fade-out before stopping the AudioTrack (skip if write already failed)
+            if (!wasPaused && !writeFailed && track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                drainedFadeOut = writeFadeOutChunk(track, processor, floatBuf, shortBuf)
             }
         } catch (_: Exception) {
             // Ensure audio errors never crash the app
@@ -392,8 +396,8 @@ class RealtimeNoiseSynthesizer {
         processor: DspNoiseProcessor,
         floatBuf: FloatArray,
         shortBuf: ShortArray
-    ) {
-        try {
+    ): Boolean {
+        return try {
             val effectiveGain = (volume * masterFadeMultiplier).coerceIn(0f, 1f)
             processor.processBlock(
                 output = floatBuf,
@@ -406,8 +410,9 @@ class RealtimeNoiseSynthesizer {
                 val ramp = 1.0f - (i.toFloat() / FADEOUT_SAMPLES.toFloat())
                 shortBuf[i] = (floatBuf[i] * ramp * 32767.0f).toInt().coerceIn(-32768, 32767).toShort()
             }
-            track.write(shortBuf, 0, FADEOUT_SAMPLES)
+            track.write(shortBuf, 0, FADEOUT_SAMPLES) >= 0
         } catch (_: Exception) {
+            false
         }
     }
 }

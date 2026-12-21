@@ -131,6 +131,7 @@ fun BedsideSleepModeOverlay(
         }
 
         var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        var anchoredTimerEndMillis by remember { mutableLongStateOf(0L) }
         var showControlsDrawer by remember { mutableStateOf(false) }
         var isMinimalChrome by remember { mutableStateOf(false) }
         var hasShownTapToShowHint by remember { mutableStateOf(false) }
@@ -424,10 +425,25 @@ fun BedsideSleepModeOverlay(
                             }
                         }
 
+                        LaunchedEffect(timerSecondsLeft) {
+                            if (timerSecondsLeft <= 0L) {
+                                anchoredTimerEndMillis = 0L
+                            } else {
+                                val expectedEndMillis = System.currentTimeMillis() + timerSecondsLeft * 1000L
+                                if (anchoredTimerEndMillis == 0L || kotlin.math.abs(expectedEndMillis - anchoredTimerEndMillis) > 2_500L) {
+                                    anchoredTimerEndMillis = expectedEndMillis
+                                }
+                            }
+                        }
+
                         if (timerSecondsLeft > 0) {
                             Spacer(modifier = Modifier.height(10.dp))
-                            val targetEndMillis = System.currentTimeMillis() + timerSecondsLeft * 1000L
-                            val endTimeText = remember(targetEndMillis / 60_000L, is24Hour) {
+                            val targetEndMillis = if (anchoredTimerEndMillis > 0L) {
+                                anchoredTimerEndMillis
+                            } else {
+                                System.currentTimeMillis() + timerSecondsLeft * 1000L
+                            }
+                            val endTimeText = remember(targetEndMillis, is24Hour) {
                                 val pattern = if (is24Hour) "HH:mm" else "h:mm a"
                                 SimpleDateFormat(pattern, Locale.getDefault())
                                     .format(Date(targetEndMillis))

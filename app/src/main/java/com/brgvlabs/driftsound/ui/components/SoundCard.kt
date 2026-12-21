@@ -162,7 +162,7 @@ fun SoundCard(
                 ) {
                     Icon(
                         imageVector = getIconForName(sound.iconName, sound.category),
-                        contentDescription = sound.displayName,
+                        contentDescription = null,
                         tint = if (isPlaying) MaterialTheme.colorScheme.onPrimary
                         else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp)
@@ -208,8 +208,7 @@ fun SoundCard(
                             Icon(
                                 imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = stringResource(
-                                    if (isPlaying) R.string.cd_pause_sound else R.string.cd_play_sound,
-                                    sound.displayName
+                                    if (isPlaying) R.string.action_pause else R.string.action_play
                                 ),
                                 tint = if (isPlaying) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(20.dp)

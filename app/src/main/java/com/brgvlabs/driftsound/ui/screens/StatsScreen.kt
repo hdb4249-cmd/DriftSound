@@ -89,6 +89,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 @Composable
 fun StatsScreen(
@@ -871,7 +872,7 @@ private fun CategoryBreakdownCard(
 
             categories.take(6).forEachIndexed { idx, item ->
                 val color = palette[idx % palette.size]
-                val pct = (item.fraction * 100f).toInt().coerceIn(0, 100)
+                val pct = (item.fraction * 100f).roundToInt().coerceIn(0, 100)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -950,7 +951,7 @@ private fun UsageHistoryRow(session: UsageSession) {
                 ) {
                     Icon(
                         imageVector = if (session.completedWithTimer) Icons.Default.Bedtime else Icons.Default.GraphicEq,
-                        contentDescription = session.category,
+                        contentDescription = null,
                         tint = if (session.completedWithTimer) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
                     )

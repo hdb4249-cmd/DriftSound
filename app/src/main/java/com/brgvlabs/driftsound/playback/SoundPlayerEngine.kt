@@ -23,6 +23,7 @@ interface SoundPlayerEngine {
     fun startSleepTimer(minutes: Int)
     fun cancelSleepTimer()
     fun setExternalSynthStatus(isActive: Boolean, description: String?)
+    fun isTransientlyPausedForFocus(): Boolean = false
     fun setOnExternalStopAll(callback: (() -> Unit)?)
     fun setOnTransientPauseChanged(callback: ((Boolean) -> Unit)?)
     fun setOnSleepTimerFinished(callback: (() -> Unit)?)

@@ -641,8 +641,14 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun cancelActiveToggleJobs() {
+        activeToggleJobs.values.forEach { it.cancel() }
+        activeToggleJobs.clear()
+    }
+
     fun playQuickPreset(soundIds: List<String>) {
         mixLaunchJob?.cancel()
+        cancelActiveToggleJobs()
         val targetIds = soundIds.take(ExoPlayerMixer.MAX_CONCURRENT_SOUNDS)
         mixLaunchJob = viewModelScope.launch {
             playerEngine.stopAll()
@@ -672,8 +678,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopAllPlayback() {
         mixLaunchJob?.cancel()
-        activeToggleJobs.values.forEach { it.cancel() }
-        activeToggleJobs.clear()
+        cancelActiveToggleJobs()
         playerEngine.stopAll()
     }
 
@@ -706,6 +711,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         val volumes = mix.volumesCsv.split(",").mapNotNull { it.toFloatOrNull() }
 
         mixLaunchJob?.cancel()
+        cancelActiveToggleJobs()
         mixLaunchJob = viewModelScope.launch {
             playerEngine.stopAll()
             _loadingSoundIds.value = _loadingSoundIds.value + ids
@@ -733,6 +739,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearUsageHistory() {
         viewModelScope.launch {
+            sessionManager.resetActiveSessionCheckpoints()
             repository.clearUsageHistory()
         }
     }
@@ -740,10 +747,11 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     fun clearCache(onComplete: ((Boolean) -> Unit)? = null) {
         mixLaunchJob?.cancel()
         searchDebounceJob?.cancel()
-        activeToggleJobs.values.forEach { it.cancel() }
-        activeToggleJobs.clear()
+        cancelActiveToggleJobs()
         activeCacheJobs.values.forEach { it.cancel() }
         activeCacheJobs.clear()
+        _isDiscoveringOnline.value = false
+        _statusBannerMessage.value = null
         viewModelScope.launch {
             var succeeded = false
             try {

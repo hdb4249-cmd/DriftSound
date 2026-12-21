@@ -71,11 +71,18 @@ class ExoPlayerMixer(
     private val envelopeJobs = mutableMapOf<String, Job>()
     private val trackEnvelopeMultipliers = mutableMapOf<String, Float>()
 
+    private enum class FocusRequestOutcome {
+        GRANTED,
+        DELAYED,
+        FAILED
+    }
+
     private var timerJob: Job? = null
     private var timerFadeMultiplier = 1.0f
     private var focusDuckMultiplier = 1.0f
     private var audioFocusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
+    private var hasDelayedFocusRequest = false
     private var pausedForTransientFocus = false
     private var noisyReceiverRegistered = false
 
@@ -118,6 +125,8 @@ class ExoPlayerMixer(
                     syncEffectiveMasterMultiplier()
                 }
                 AudioManager.AUDIOFOCUS_GAIN -> {
+                    hasAudioFocus = true
+                    hasDelayedFocusRequest = false
                     val wasPaused = pausedForTransientFocus
                     if (wasPaused) {
                         pausedForTransientFocus = false
@@ -163,6 +172,8 @@ class ExoPlayerMixer(
         onPlaybackError = callback
     }
 
+    override fun isTransientlyPausedForFocus(): Boolean = pausedForTransientFocus
+
     override fun setExternalSynthStatus(isActive: Boolean, description: String?) {
         val stateChanged = externalSynthActive != isActive
         val descChanged = externalSynthDescription != description
@@ -170,11 +181,14 @@ class ExoPlayerMixer(
         externalSynthDescription = description
         if (stateChanged) {
             if (isActive) {
-                clearTransientFocusOnUserStart()
-            } else if (_activeMixState.value.isEmpty()) {
-                clearSleepTimerInternal()
+                prepareFocusForStart()
+                updatePlayingFlagAndFocus(requestFocusIfMissing = false)
+            } else {
+                if (_activeMixState.value.isEmpty()) {
+                    clearSleepTimerInternal()
+                }
+                updatePlayingFlagAndFocus()
             }
-            updatePlayingFlagAndFocus()
         }
         if (stateChanged || descChanged) {
             syncForegroundService()
@@ -209,6 +223,8 @@ class ExoPlayerMixer(
         evictIfAtCapacity()
 
         try {
+            val focusOutcome = prepareFocusForStart()
+            val shouldPlayImmediately = focusOutcome == FocusRequestOutcome.GRANTED
             val needsLoopSmoothing = sound.source != "generated"
             trackEnvelopeMultipliers[sound.id] = 0.05f
             val player = buildPlayer(isRemote = false).apply {
@@ -225,7 +241,9 @@ class ExoPlayerMixer(
                     }
                 })
                 prepare()
-                play()
+                if (shouldPlayImmediately) {
+                    play()
+                }
             }
 
             registerActivePlayer(sound, player, smoothLoopEdges = needsLoopSmoothing)
@@ -253,6 +271,8 @@ class ExoPlayerMixer(
         evictIfAtCapacity()
 
         try {
+            val focusOutcome = prepareFocusForStart()
+            val shouldPlayImmediately = focusOutcome == FocusRequestOutcome.GRANTED
             trackEnvelopeMultipliers[sound.id] = 0.05f
             val player = buildPlayer(isRemote = true).apply {
                 val mediaItem = MediaItem.fromUri(Uri.parse(streamUrl))
@@ -268,7 +288,9 @@ class ExoPlayerMixer(
                     }
                 })
                 prepare()
-                play()
+                if (shouldPlayImmediately) {
+                    play()
+                }
             }
 
             registerActivePlayer(sound, player, smoothLoopEdges = loop)
@@ -300,26 +322,50 @@ class ExoPlayerMixer(
             isPlaying = true
         )
         _activeMixState.value = updatedMap
-        clearTransientFocusOnUserStart()
-        updatePlayingFlagAndFocus()
+        updatePlayingFlagAndFocus(requestFocusIfMissing = false)
         syncForegroundService()
         startEnvelopeController(sound.id, player, smoothLoopEdges)
     }
 
-    private fun clearTransientFocusOnUserStart() {
-        if (!pausedForTransientFocus && focusDuckMultiplier >= 1.0f) return
-        pausedForTransientFocus = false
-        focusDuckMultiplier = 1.0f
-        onTransientPauseChanged?.invoke(false)
-        playerMap.values.forEach { existingPlayer ->
-            try {
-                existingPlayer.play()
-            } catch (_: Exception) {
+    private fun prepareFocusForStart(): FocusRequestOutcome {
+        if (pausedForTransientFocus) {
+            hasAudioFocus = false
+            hasDelayedFocusRequest = false
+        }
+        val outcome = requestAudioFocusIfNeeded()
+        applyFocusOutcome(outcome)
+        return outcome
+    }
+
+    private fun applyFocusOutcome(outcome: FocusRequestOutcome) {
+        when (outcome) {
+            FocusRequestOutcome.GRANTED -> {
+                if (pausedForTransientFocus || focusDuckMultiplier < 1.0f) {
+                    pausedForTransientFocus = false
+                    focusDuckMultiplier = 1.0f
+                    onTransientPauseChanged?.invoke(false)
+                    playerMap.values.forEach { existingPlayer ->
+                        try {
+                            existingPlayer.play()
+                        } catch (_: Exception) {
+                        }
+                    }
+                    syncEffectiveMasterMultiplier()
+                }
+            }
+            FocusRequestOutcome.DELAYED, FocusRequestOutcome.FAILED -> {
+                pausedForTransientFocus = true
+                focusDuckMultiplier = 0.0f
+                playerMap.values.forEach { existingPlayer ->
+                    try {
+                        existingPlayer.pause()
+                    } catch (_: Exception) {
+                    }
+                }
+                onTransientPauseChanged?.invoke(true)
+                syncEffectiveMasterMultiplier()
             }
         }
-        syncEffectiveMasterMultiplier()
-        hasAudioFocus = false
-        requestAudioFocusIfNeeded()
     }
 
     /**
@@ -505,20 +551,22 @@ class ExoPlayerMixer(
         applyVolumesToPlayers()
     }
 
-    private fun updatePlayingFlagAndFocus() {
+    private fun updatePlayingFlagAndFocus(requestFocusIfMissing: Boolean = true) {
         val anyPlaying = _activeMixState.value.isNotEmpty() || externalSynthActive
         val wasPlaying = _isPlaying.value
         _isPlaying.value = anyPlaying
         if (anyPlaying && !wasPlaying) {
-            requestAudioFocusIfNeeded()
+            if (requestFocusIfMissing) {
+                applyFocusOutcome(requestAudioFocusIfNeeded())
+            }
             registerNoisyReceiver()
         } else if (!anyPlaying && wasPlaying) {
             pausedForTransientFocus = false
             onTransientPauseChanged?.invoke(false)
             unregisterNoisyReceiver()
             abandonAudioFocus()
-        } else if (anyPlaying && !hasAudioFocus) {
-            requestAudioFocusIfNeeded()
+        } else if (anyPlaying && requestFocusIfMissing && !hasAudioFocus && !hasDelayedFocusRequest) {
+            applyFocusOutcome(requestAudioFocusIfNeeded())
         }
     }
 
@@ -578,9 +626,10 @@ class ExoPlayerMixer(
         }
     }
 
-    private fun requestAudioFocusIfNeeded() {
-        if (hasAudioFocus) return
-        val am = audioManager ?: return
+    private fun requestAudioFocusIfNeeded(): FocusRequestOutcome {
+        if (hasAudioFocus) return FocusRequestOutcome.GRANTED
+        if (hasDelayedFocusRequest) return FocusRequestOutcome.DELAYED
+        val am = audioManager ?: return FocusRequestOutcome.GRANTED
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if (audioFocusRequest == null) {
                 audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -594,19 +643,35 @@ class ExoPlayerMixer(
                     .setAcceptsDelayedFocusGain(true)
                     .build()
             }
-            val result = audioFocusRequest?.let { am.requestAudioFocus(it) }
-            hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED ||
-                result == AudioManager.AUDIOFOCUS_REQUEST_DELAYED
+            return when (audioFocusRequest?.let { am.requestAudioFocus(it) }) {
+                AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> {
+                    hasAudioFocus = true
+                    hasDelayedFocusRequest = false
+                    FocusRequestOutcome.GRANTED
+                }
+                AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> {
+                    hasAudioFocus = false
+                    hasDelayedFocusRequest = true
+                    FocusRequestOutcome.DELAYED
+                }
+                else -> {
+                    hasAudioFocus = false
+                    hasDelayedFocusRequest = false
+                    FocusRequestOutcome.FAILED
+                }
+            }
         }
+        return FocusRequestOutcome.GRANTED
     }
 
     private fun abandonAudioFocus() {
-        if (!hasAudioFocus) return
+        if (!hasAudioFocus && !hasDelayedFocusRequest) return
         val am = audioManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
         }
         hasAudioFocus = false
+        hasDelayedFocusRequest = false
     }
 
     override fun release() {

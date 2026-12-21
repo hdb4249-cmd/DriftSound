@@ -346,7 +346,7 @@ fun HomeScreen(
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.Search,
-                                        contentDescription = stringResource(R.string.cd_search)
+                                        contentDescription = null
                                     )
                                 },
                                 trailingIcon = {
