@@ -45,11 +45,11 @@ object SleepStatsCalculator {
 
         val dayBuckets = dayStarts.mapIndexed { idx, startMs ->
             val endMs = if (idx < dayStarts.lastIndex) dayStarts[idx + 1] else Long.MAX_VALUE
-            val daySessions = sessions.filter { it.startedAtMillis in startMs until endMs }
-            val totalSec = computeMergedDurationSeconds(daySessions)
-            val topSound = daySessions
-                .groupBy { it.soundName }
-                .maxByOrNull { (_, list) -> list.sumOf { it.durationSeconds } }
+            val clippedDaySessions = sessions.mapNotNull { clipSessionToWindow(it, startMs, endMs) }
+            val totalSec = computeMergedIntervalSeconds(clippedDaySessions.map { it.intervalStartMs to it.intervalEndMs })
+            val topSound = clippedDaySessions
+                .groupBy { it.session.soundName }
+                .maxByOrNull { (_, list) -> list.sumOf { it.intervalEndMs - it.intervalStartMs } }
                 ?.key
             val date = Date(startMs)
             DayUsageSummary(
@@ -57,18 +57,20 @@ object SleepStatsCalculator {
                 shortLabel = shortFmt.format(date),
                 fullDateLabel = fullFmt.format(date),
                 totalSeconds = totalSec,
-                sessionCount = daySessions.size,
+                sessionCount = clippedDaySessions.size,
                 topSoundName = topSound
             )
         }
 
         val weekStart = dayStarts.firstOrNull() ?: 0L
-        val weekSessions = sessions.filter { it.startedAtMillis >= weekStart }
-        val totalSeconds = computeMergedDurationSeconds(weekSessions)
+        val clippedWeekSessions = sessions.mapNotNull { clipSessionToWindow(it, weekStart, Long.MAX_VALUE) }
+        val totalSeconds = computeMergedIntervalSeconds(clippedWeekSessions.map { it.intervalStartMs to it.intervalEndMs })
 
-        val mergedByCategory = weekSessions
-            .groupBy { it.category.ifBlank { "Ambient" } }
-            .map { (cat, list) -> cat to computeMergedDurationSeconds(list) }
+        val mergedByCategory = clippedWeekSessions
+            .groupBy { it.session.category.ifBlank { "Ambient" } }
+            .map { (cat, list) ->
+                cat to computeMergedIntervalSeconds(list.map { it.intervalStartMs to it.intervalEndMs })
+            }
             .filter { it.second > 0L }
         val totalMergedCategorySeconds = mergedByCategory.sumOf { it.second }
 
@@ -90,10 +92,30 @@ object SleepStatsCalculator {
             days = dayBuckets,
             categories = categories,
             totalSeconds = totalSeconds,
-            totalSessions = weekSessions.size,
-            timerCompletedCount = weekSessions.count { it.completedWithTimer },
+            totalSessions = clippedWeekSessions.size,
+            timerCompletedCount = clippedWeekSessions.count { it.session.completedWithTimer },
             topCategory = categories.firstOrNull()?.category
         )
+    }
+
+    private data class ClippedSession(
+        val session: UsageSession,
+        val intervalStartMs: Long,
+        val intervalEndMs: Long
+    )
+
+    private fun clipSessionToWindow(
+        session: UsageSession,
+        windowStartMs: Long,
+        windowEndMs: Long
+    ): ClippedSession? {
+        val durMs = session.durationSeconds.coerceAtLeast(0L) * 1000L
+        if (durMs <= 0L) return null
+        val sessionStart = session.startedAtMillis
+        val sessionEnd = if (Long.MAX_VALUE - sessionStart < durMs) Long.MAX_VALUE else sessionStart + durMs
+        val clipStart = maxOf(sessionStart, windowStartMs)
+        val clipEnd = minOf(sessionEnd, windowEndMs)
+        return if (clipEnd > clipStart) ClippedSession(session, clipStart, clipEnd) else null
     }
 
     /**
@@ -101,11 +123,16 @@ object SleepStatsCalculator {
      * so layered multi-sound mixes report actual wall-clock rest time instead of double-counting.
      */
     fun computeMergedDurationSeconds(sessions: List<UsageSession>): Long {
-        val intervals = sessions
-            .mapNotNull { session ->
-                val dur = session.durationSeconds.coerceAtLeast(0L)
-                if (dur <= 0L) null else session.startedAtMillis to (session.startedAtMillis + dur * 1000L)
-            }
+        val intervals = sessions.mapNotNull { session ->
+            val dur = session.durationSeconds.coerceAtLeast(0L)
+            if (dur <= 0L) null else session.startedAtMillis to (session.startedAtMillis + dur * 1000L)
+        }
+        return computeMergedIntervalSeconds(intervals)
+    }
+
+    private fun computeMergedIntervalSeconds(rawIntervals: List<Pair<Long, Long>>): Long {
+        val intervals = rawIntervals
+            .filter { it.second > it.first }
             .sortedBy { it.first }
 
         if (intervals.isEmpty()) return 0L

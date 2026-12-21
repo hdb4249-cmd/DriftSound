@@ -93,7 +93,7 @@ fun SleepTimerDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Bedtime,
-                                contentDescription = stringResource(R.string.sleep_timer_start_oled),
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )

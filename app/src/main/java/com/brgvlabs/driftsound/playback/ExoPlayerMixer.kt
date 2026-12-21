@@ -171,6 +171,8 @@ class ExoPlayerMixer(
         if (stateChanged) {
             if (isActive) {
                 clearTransientFocusOnUserStart()
+            } else if (_activeMixState.value.isEmpty()) {
+                clearSleepTimerInternal()
             }
             updatePlayingFlagAndFocus()
         }
@@ -405,6 +407,9 @@ class ExoPlayerMixer(
         currentMap.remove(soundId)
         _activeMixState.value = currentMap
 
+        if (currentMap.isEmpty() && !externalSynthActive) {
+            clearSleepTimerInternal()
+        }
         updatePlayingFlagAndFocus()
         syncForegroundService()
     }
@@ -454,7 +459,7 @@ class ExoPlayerMixer(
         _remainingTimerSeconds.value = totalSeconds
         timerFadeMultiplier = 1.0f
         syncEffectiveMasterMultiplier()
-        syncForegroundService()
+        syncForegroundService(forceWakeLockRefresh = true)
 
         timerJob = coroutineScope.launch(Dispatchers.Main) {
             while (isActive) {
@@ -483,12 +488,16 @@ class ExoPlayerMixer(
     }
 
     override fun cancelSleepTimer() {
+        clearSleepTimerInternal()
+        syncForegroundService()
+    }
+
+    private fun clearSleepTimerInternal() {
         timerJob?.cancel()
         timerJob = null
         _remainingTimerSeconds.value = 0L
         timerFadeMultiplier = 1.0f
         syncEffectiveMasterMultiplier()
-        syncForegroundService()
     }
 
     private fun syncEffectiveMasterMultiplier() {
@@ -526,7 +535,7 @@ class ExoPlayerMixer(
         }
     }
 
-    private fun syncForegroundService() {
+    private fun syncForegroundService(forceWakeLockRefresh: Boolean = false) {
         val active = _activeMixState.value.values
         val parts = mutableListOf<String>()
         if (externalSynthActive && !externalSynthDescription.isNullOrBlank()) {
@@ -540,7 +549,8 @@ class ExoPlayerMixer(
             activeCount = parts.size,
             summary = parts.joinToString(" • "),
             holdWakeLock = needsWakeLock,
-            isPlaying = isActivelyPlaying
+            isPlaying = isActivelyPlaying,
+            forceWakeLockRefresh = forceWakeLockRefresh
         )
     }
 

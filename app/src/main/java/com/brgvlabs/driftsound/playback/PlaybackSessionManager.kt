@@ -79,7 +79,19 @@ class PlaybackSessionManager private constructor(appContext: Context) {
     private var synthCreated = false
     private val noiseSynthesizer: RealtimeNoiseSynthesizer by lazy {
         synthCreated = true
-        RealtimeNoiseSynthesizer()
+        RealtimeNoiseSynthesizer().also { synth ->
+            synth.onUnexpectedStop = {
+                playbackScope.launch {
+                    if (!synth.isRunning() && _synthState.value.isPlaying) {
+                        synthNotificationDebounceJob?.cancel()
+                        flushSynthSession(completedWithTimer = false)
+                        synth.setTransientPaused(false)
+                        _synthState.value = _synthState.value.copy(isPlaying = false)
+                        playerEngine.setExternalSynthStatus(false, null)
+                    }
+                }
+            }
+        }
     }
 
     private val _synthState = MutableStateFlow(SynthUiState())
@@ -101,10 +113,9 @@ class PlaybackSessionManager private constructor(appContext: Context) {
     init {
         playerEngine.setOnExternalStopAll {
             val completedByTimer = pendingTimerCompletion
+            pendingTimerCompletion = false
             flushSynthSession(completedWithTimer = completedByTimer)
-            if (activeSessionStarts.keys.none { it != SYNTH_SESSION_ID }) {
-                pendingTimerCompletion = false
-            }
+            flushAllExoSessions(completedWithTimer = completedByTimer)
             synthNotificationDebounceJob?.cancel()
             if (synthCreated) {
                 noiseSynthesizer.setTransientPaused(false)
@@ -250,6 +261,18 @@ class PlaybackSessionManager private constructor(appContext: Context) {
     private fun flushSynthSession(completedWithTimer: Boolean) {
         val meta = activeSessionStarts.remove(SYNTH_SESSION_ID) ?: return
         persistUsageSession(meta, SystemClock.elapsedRealtime(), completedWithTimer, isFinal = true)
+        syncSessionCheckpointLoop()
+    }
+
+    private fun flushAllExoSessions(completedWithTimer: Boolean) {
+        val nowElapsedMs = SystemClock.elapsedRealtime()
+        val exoIds = activeSessionStarts.keys.filter { it != SYNTH_SESSION_ID }
+        if (exoIds.isEmpty()) return
+        exoIds.forEach { id ->
+            activeSessionStarts.remove(id)?.let { meta ->
+                persistUsageSession(meta, nowElapsedMs, completedWithTimer, isFinal = true)
+            }
+        }
         syncSessionCheckpointLoop()
     }
 

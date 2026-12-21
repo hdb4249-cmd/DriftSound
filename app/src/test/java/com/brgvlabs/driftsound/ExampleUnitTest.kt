@@ -652,4 +652,142 @@ class ExampleUnitTest {
             SoundRepositoryImpl.inferCategory("Moonlight Nocturne", "Solo Piano", source = "archive")
         )
     }
+
+    @Test
+    fun `matchesAnyTag ignores license badges and enforces word boundaries`() {
+        val radioStation = SoundEntity(
+            id = "rb_sleep_fm",
+            displayName = "Midnight Calm FM",
+            category = "Instrumental",
+            source = "radiobrowser",
+            iconName = "music_note",
+            license = "24/7 Live Stream",
+            attributionRequired = false,
+            attributionText = "Midnight Calm FM (Germany • MP3 • ambient,piano)"
+        )
+        assertFalse(SleepAudioQualityFilter.matchesAnyTag(radioStation, setOf("ocean_water")))
+        assertFalse(SleepAudioQualityFilter.matchesAnyTag(radioStation, setOf("natural")))
+        assertTrue(SleepAudioQualityFilter.matchesAnyTag(radioStation, setOf("live_radio")))
+        assertTrue(SleepAudioQualityFilter.matchesAnyTag(radioStation, setOf("instrumental")))
+
+        val substringTrap = SoundEntity(
+            id = "ia_trap",
+            displayName = "Four Season Delivery Research",
+            category = "Sleep Music",
+            source = "archive",
+            iconName = "music_note",
+            license = "Full Track • 4m 00s",
+            attributionRequired = false,
+            attributionText = "Calm ambient session"
+        )
+        assertFalse(SleepAudioQualityFilter.matchesAnyTag(substringTrap, setOf("ocean_water")))
+        assertFalse(SleepAudioQualityFilter.matchesAnyTag(substringTrap, setOf("live_radio")))
+    }
+
+    @Test
+    fun `internal sound and category lookups are safe under Turkish locale`() {
+        val original = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale("tr", "TR"))
+            assertEquals(
+                NoiseType.PINK,
+                NoiseGenerator.resolveNoiseTypeForSoundId("DSP_PINK_NOISE", "PINK NOISE")
+            )
+            assertEquals(
+                NoiseType.PIANO_SLEEP,
+                NoiseGenerator.resolveNoiseTypeForSoundId("INST_SLOW_PIANO", "INSTRUMENTAL")
+            )
+            assertEquals(
+                NoiseType.RAIN,
+                NoiseGenerator.resolveNoiseTypeForSoundId("AMBIENT_GENTLE_RAIN", "RAIN")
+            )
+            assertEquals(
+                "Instrumental",
+                SoundRepositoryImpl.inferCategory("NIGHT PIANO", "INSTRUMENTAL", source = "archive")
+            )
+            assertEquals(
+                "City Ambience",
+                SoundRepositoryImpl.inferCategory("QUIET CITY NIGHT", "FIELD RECORDING", source = "wikimedia")
+            )
+        } finally {
+            java.util.Locale.setDefault(original)
+        }
+    }
+
+    @Test
+    fun `overnight sessions split accurately across midnight and clip to the 7-day window`() {
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.YEAR, 2026)
+            set(java.util.Calendar.MONTH, java.util.Calendar.DECEMBER)
+            set(java.util.Calendar.DAY_OF_MONTH, 21)
+            set(java.util.Calendar.HOUR_OF_DAY, 12)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val referenceNow = cal.timeInMillis
+
+        val todayMidnight = (cal.clone() as java.util.Calendar).apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val weekStartMidnight = (cal.clone() as java.util.Calendar).apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+            add(java.util.Calendar.DAY_OF_YEAR, -6)
+        }.timeInMillis
+
+        val sessions = listOf(
+            // 8-hour session starting yesterday at 11:30 PM -> 30m yesterday + 7h 30m today
+            UsageSession(
+                id = 1,
+                soundId = "ambient_gentle_rain",
+                soundName = "Gentle Rain",
+                category = "Rain",
+                startedAtMillis = todayMidnight - 30L * 60L * 1000L,
+                durationSeconds = 8L * 3600L,
+                completedWithTimer = true
+            ),
+            // 2-hour session starting 1 hour before the 7-day window -> 1h clipped into day 0
+            UsageSession(
+                id = 2,
+                soundId = "dsp_brown_noise",
+                soundName = "Brown Noise",
+                category = "Brown Noise",
+                startedAtMillis = weekStartMidnight - 3600L * 1000L,
+                durationSeconds = 2L * 3600L,
+                completedWithTimer = false
+            )
+        )
+
+        val summary = SleepStatsCalculator.buildWeeklySummary(sessions, referenceNowMillis = referenceNow)
+        assertEquals(7, summary.days.size)
+        assertEquals(3600L, summary.days[0].totalSeconds) // 1h clipped into first day of window
+        assertEquals(1800L, summary.days[5].totalSeconds) // 30m yesterday
+        assertEquals(27_000L, summary.days[6].totalSeconds) // 7h 30m today
+        assertEquals(3600L + 8L * 3600L, summary.totalSeconds)
+        assertEquals(2, summary.totalSessions)
+        assertEquals(1, summary.timerCompletedCount)
+    }
+
+    @Test
+    fun `buildArchiveSoundId produces distinct ids when identifiers share the same 24-char prefix`() {
+        val idA = SoundRepositoryImpl.buildArchiveSoundId(
+            identifier = "ambient_sleep_piano_vol_01_part_a",
+            fileName = "track01.mp3"
+        )
+        val idB = SoundRepositoryImpl.buildArchiveSoundId(
+            identifier = "ambient_sleep_piano_vol_01_part_b",
+            fileName = "track01.mp3"
+        )
+        assertTrue(idA.startsWith("ia_") && idA.length == 19)
+        assertTrue(idB.startsWith("ia_") && idB.length == 19)
+        assertTrue("Expected distinct Archive IDs for shared 24-char prefix", idA != idB)
+        assertEquals(idA, SoundRepositoryImpl.buildArchiveSoundId("ambient_sleep_piano_vol_01_part_a", "track01.mp3"))
+    }
 }

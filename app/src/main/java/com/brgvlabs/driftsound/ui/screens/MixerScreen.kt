@@ -121,7 +121,7 @@ fun MixerScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.BarChart,
-                                contentDescription = stringResource(R.string.cd_weekly_sleep_stats),
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -185,7 +185,7 @@ fun MixerScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Stop,
-                                        contentDescription = stringResource(R.string.action_stop_all),
+                                        contentDescription = null,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -206,7 +206,7 @@ fun MixerScreen(
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Icon(
                                         imageVector = Icons.Default.GraphicEq,
-                                        contentDescription = stringResource(R.string.cd_no_active_mix),
+                                        contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(40.dp)
                                     )
@@ -369,7 +369,7 @@ fun MixerScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Save,
-                                            contentDescription = stringResource(R.string.action_save_sound_mix),
+                                            contentDescription = null,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -518,7 +518,7 @@ fun CustomMixItemCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
-                        contentDescription = stringResource(R.string.cd_play_mix),
+                        contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))

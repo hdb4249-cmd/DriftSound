@@ -96,7 +96,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             val appearance by soundViewModel.appearanceSettings.collectAsStateWithLifecycle()
             DriftSoundTheme(
-                darkTheme = true,
                 oledPureBlack = appearance.oledPureBlack
             ) {
                 DriftSoundApp(
@@ -221,7 +220,7 @@ fun DriftSoundApp(
     Box(modifier = Modifier.fillMaxSize()) {
         // Pure OLED black + optional soothing animated gradient backdrop across the whole app
         AnimatedSleepGradientBackground(
-            enabled = appearance.animatedGradientEnabled,
+            enabled = appearance.animatedGradientEnabled && currentRoute != NavRoute.Visuals.route && !isSleepModeActive,
             oledPureBlack = appearance.oledPureBlack,
             gradientTheme = appearance.gradientTheme,
             isAudioActive = anyAudioActive,
@@ -248,7 +247,7 @@ fun DriftSoundApp(
                             icon = {
                                 Icon(
                                     imageVector = if (isSelected) navRoute.activeIcon else navRoute.inactiveIcon,
-                                    contentDescription = navTitle
+                                    contentDescription = null
                                 )
                             },
                             label = {

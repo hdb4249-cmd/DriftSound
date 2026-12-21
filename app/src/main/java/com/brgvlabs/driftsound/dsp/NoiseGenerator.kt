@@ -6,6 +6,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 import kotlin.math.PI
@@ -57,6 +58,7 @@ object NoiseGenerator {
 
     private const val CACHE_PREFIX = "dsp_v4_stereo_"
     private const val STREAM_CHUNK_FRAMES = 4096 // 16KB per chunk (4096 frames * 4 bytes)
+    private const val STALE_TMP_AGE_MS = 60_000L
 
     private val typeLocks = ConcurrentHashMap<NoiseType, Any>()
     private val renderPermits = Semaphore(2, true)
@@ -65,7 +67,7 @@ object NoiseGenerator {
         val lock = typeLocks.computeIfAbsent(type) { Any() }
         synchronized(lock) {
             val dir = File(context.filesDir, "dsp_audio").apply { if (!exists()) mkdirs() }
-            val fileName = "${CACHE_PREFIX}${type.name.lowercase()}.wav"
+            val fileName = "${CACHE_PREFIX}${type.name.lowercase(Locale.ROOT)}.wav"
             val noiseFile = File(dir, fileName)
 
             // Only reuse a cached file if its byte size, RIFF/WAVE header, AND PCM samples pass integrity checks
@@ -78,8 +80,8 @@ object NoiseGenerator {
 
             // Clean up older v2 / v3 files so previously generated broken audio is never reused
             listOf(
-                "dsp_v2_${type.name.lowercase()}.wav",
-                "dsp_v3_stereo_${type.name.lowercase()}.wav"
+                "dsp_v2_${type.name.lowercase(Locale.ROOT)}.wav",
+                "dsp_v3_stereo_${type.name.lowercase(Locale.ROOT)}.wav"
             ).forEach { oldName ->
                 val legacy = File(dir, oldName)
                 if (legacy.exists()) legacy.delete()
@@ -120,7 +122,7 @@ object NoiseGenerator {
         synchronized(lock) {
             val dir = File(context.filesDir, "dsp_audio")
             if (!dir.exists()) return
-            val baseName = "${CACHE_PREFIX}${type.name.lowercase()}.wav"
+            val baseName = "${CACHE_PREFIX}${type.name.lowercase(Locale.ROOT)}.wav"
             File(dir, baseName).takeIf { it.exists() }?.delete()
             File(dir, "$baseName.tmp").takeIf { it.exists() }?.delete()
         }
@@ -133,10 +135,11 @@ object NoiseGenerator {
     fun cleanupStaleAudioFiles(context: Context) {
         val dir = File(context.filesDir, "dsp_audio")
         if (!dir.exists()) return
+        val nowMs = System.currentTimeMillis()
         dir.listFiles()?.forEach { file ->
             val name = file.name
             val shouldDelete = when {
-                name.endsWith(".tmp") -> true
+                name.endsWith(".tmp") -> (nowMs - file.lastModified()) >= STALE_TMP_AGE_MS
                 !name.startsWith(CACHE_PREFIX) -> true
                 !isValidStereoWavFile(file) -> true
                 else -> false
@@ -325,8 +328,8 @@ object NoiseGenerator {
     }
 
     fun resolveNoiseTypeForSoundId(soundId: String, category: String): NoiseType {
-        val cat = category.trim().lowercase()
-        val id = soundId.trim().lowercase()
+        val cat = category.trim().lowercase(Locale.ROOT)
+        val id = soundId.trim().lowercase(Locale.ROOT)
         return when {
             "piano" in id -> NoiseType.PIANO_SLEEP
             "guitar" in id -> NoiseType.GUITAR_SLEEP
@@ -671,30 +674,44 @@ object NoiseGenerator {
     // --- Built-in Slow Soothing Stereo Instrumental Soundscapes (32s Seamless) ---
 
     private fun applyWarmStereoReverb(left: FloatArray, right: FloatArray, wet: Float = 0.38f) {
-        // Multi-tap Schroeder-style stereo shimmer delay tail for lush concert-hall warmth
+        // Multi-tap Schroeder-style stereo shimmer delay tail using compact circular ring buffers
         val tapsL = intArrayOf(3109, 5413, 8821, 13241)
         val tapsR = intArrayOf(3571, 6131, 9677, 14519)
         val gains = floatArrayOf(0.45f, 0.34f, 0.24f, 0.16f)
-        val outL = FloatArray(left.size)
-        val outR = FloatArray(right.size)
+        val ringSize = 14520 // max(tapsL, tapsR) + 1
+        val histL = FloatArray(ringSize)
+        val histR = FloatArray(ringSize)
+        var writeIdx = 0
         var dampL = 0f
         var dampR = 0f
+        val dryGain = 1f - wet * 0.35f
         for (i in left.indices) {
+            val inL = left[i]
+            val inR = right[i]
+            histL[writeIdx] = inL
+            histR[writeIdx] = inR
+
             var revL = 0f
             var revR = 0f
             for (k in tapsL.indices) {
-                val idxL = i - tapsL[k]
-                val idxR = i - tapsR[k]
-                if (idxL >= 0) revL += (left[idxL] * 0.7f + right[idxL] * 0.3f) * gains[k]
-                if (idxR >= 0) revR += (right[idxR] * 0.7f + left[idxR] * 0.3f) * gains[k]
+                val tapL = tapsL[k]
+                if (i >= tapL) {
+                    val idxL = (writeIdx - tapL + ringSize) % ringSize
+                    revL += (histL[idxL] * 0.7f + histR[idxL] * 0.3f) * gains[k]
+                }
+                val tapR = tapsR[k]
+                if (i >= tapR) {
+                    val idxR = (writeIdx - tapR + ringSize) % ringSize
+                    revR += (histR[idxR] * 0.7f + histL[idxR] * 0.3f) * gains[k]
+                }
             }
             dampL += 0.24f * (revL - dampL)
             dampR += 0.24f * (revR - dampR)
-            outL[i] = left[i] * (1f - wet * 0.35f) + dampL * wet
-            outR[i] = right[i] * (1f - wet * 0.35f) + dampR * wet
+            left[i] = inL * dryGain + dampL * wet
+            right[i] = inR * dryGain + dampR * wet
+            writeIdx++
+            if (writeIdx == ringSize) writeIdx = 0
         }
-        outL.copyInto(left)
-        outR.copyInto(right)
     }
 
     /**
@@ -801,7 +818,8 @@ object NoiseGenerator {
         val releaseSamples = (0.45 * SAMPLE_RATE).toInt()
         for (p in plucks) {
             val exactPeriod = SAMPLE_RATE.toDouble() / p.freqHz
-            val period = exactPeriod.roundToInt().coerceIn(20, 2000)
+            // Account for the 0.5-sample phase delay of the two-point Karplus-Strong averaging filter
+            val period = (exactPeriod - 0.5).roundToInt().coerceIn(20, 2000)
             val ring = FloatArray(period)
             // Soft thumb-plucked nylon excitation with strict DC-mean removal and circular smoothing
             var smooth = 0f

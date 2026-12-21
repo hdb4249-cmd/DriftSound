@@ -11,7 +11,7 @@ data class SoundEntity(
     val source: String,                    // "generated" | "wikimedia" | "bundled"
     val previewUrl: String? = null,
     val localFilePath: String? = null,     // null until downloaded/generated
-    val license: String = "Commercial Safe (CC0 / Pixabay)",
+    val license: String = "",
     val attributionRequired: Boolean = false,
     val attributionText: String? = null,
     val thumbnailUrl: String? = null,

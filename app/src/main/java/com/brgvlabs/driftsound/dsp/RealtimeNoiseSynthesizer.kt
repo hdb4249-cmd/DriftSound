@@ -225,6 +225,7 @@ class RealtimeNoiseSynthesizer {
     @Volatile var lowPassHz: Float = 2800f
     @Volatile var volume: Float = 0.75f
     @Volatile var masterFadeMultiplier: Float = 1.0f
+    @Volatile var onUnexpectedStop: (() -> Unit)? = null
 
     private val transientPaused = AtomicBoolean(false)
     private val currentSessionRef = AtomicReference<SynthSession?>(null)
@@ -363,13 +364,15 @@ class RealtimeNoiseSynthesizer {
         } catch (_: Exception) {
             // Ensure audio errors never crash the app
         } finally {
+            val stoppedUnexpectedly = !session.stopRequested.get()
             currentSessionRef.compareAndSet(session, null)
             session.trackRef.compareAndSet(track, null)
+            val drainSleepMs = (minBuf.toLong() * 1000L / (SAMPLE_RATE.toLong() * 2L)).coerceIn(25L, 120L)
             try {
                 if (drainedFadeOut) {
                     // Let AudioTrack drain the written 10ms fade-out ramp before native sink teardown
                     track?.stop()
-                    runCatching { Thread.sleep(25L) }
+                    runCatching { Thread.sleep(drainSleepMs) }
                 } else {
                     track?.pause()
                     track?.flush()
@@ -377,6 +380,9 @@ class RealtimeNoiseSynthesizer {
                 }
                 track?.release()
             } catch (_: Exception) {
+            }
+            if (stoppedUnexpectedly) {
+                runCatching { onUnexpectedStop?.invoke() }
             }
         }
     }

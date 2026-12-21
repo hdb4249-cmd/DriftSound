@@ -8,6 +8,7 @@ import com.brgvlabs.driftsound.data.model.SynthPreset
 import com.brgvlabs.driftsound.data.model.UsageSession
 import com.brgvlabs.driftsound.data.network.AudioNetworkClient
 import com.brgvlabs.driftsound.dsp.NoiseGenerator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -20,6 +21,8 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -67,6 +70,18 @@ class SoundRepositoryImpl(
         private const val MAX_REMOTE_AUDIO_BYTES = 40L * 1024L * 1024L // 40 MB cap for long-form streaming tracks
         private const val MIN_FULL_TRACK_SECONDS = 90.0
         private const val MIN_FIELD_RECORDING_SECONDS = 60.0
+        private const val STALE_TMP_AGE_MS = 60_000L
+
+        internal fun buildArchiveSoundId(identifier: String, fileName: String): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest("$identifier/$fileName".toByteArray(Charsets.UTF_8))
+            val hex = buildString(16) {
+                for (i in 0 until 8) {
+                    append(String.format(Locale.ROOT, "%02x", digest[i].toInt() and 0xFF))
+                }
+            }
+            return "ia_$hex"
+        }
 
         /**
          * Percent-encodes each path segment cleanly (RFC 3986) while preserving '/' separators so
@@ -201,7 +216,7 @@ class SoundRepositoryImpl(
         }
 
         internal fun inferCategory(title: String, metadata: String, source: String): String {
-            val text = "$title $metadata".lowercase()
+            val text = "$title $metadata".lowercase(Locale.ROOT)
             return when {
                 source == "radiobrowser" -> "Live Radio"
                 isInstrumentalText(text) -> "Instrumental"
@@ -446,8 +461,11 @@ class SoundRepositoryImpl(
         NoiseGenerator.cleanupStaleAudioFiles(context)
         val audioDir = File(context.filesDir, "audio_cache")
         if (audioDir.exists()) {
+            val nowMs = System.currentTimeMillis()
             audioDir.listFiles()?.forEach { file ->
-                if (file.name.endsWith(".tmp") || !isValidAudioFile(file)) {
+                val isStaleTemp = file.name.endsWith(".tmp") && (nowMs - file.lastModified()) >= STALE_TMP_AGE_MS
+                val isCorruptFinal = !file.name.endsWith(".tmp") && !isValidAudioFile(file)
+                if (isStaleTemp || isCorruptFinal) {
                     file.delete()
                 }
             }
@@ -496,8 +514,13 @@ class SoundRepositoryImpl(
                 .distinctBy { it.id }
                 .take(6)
 
+            val existingById = if (curated.isEmpty()) {
+                emptyMap()
+            } else {
+                soundDao.getSoundsByIds(curated.map { it.id }).associateBy { it.id }
+            }
             val preserved = curated.map { item ->
-                val existing = soundDao.getSoundById(item.id)
+                val existing = existingById[item.id]
                 if (existing != null) {
                     item.copy(
                         isFavorite = existing.isFavorite,
@@ -537,22 +560,29 @@ class SoundRepositoryImpl(
 
             val seenIds = HashSet<String>()
             val seenUrls = HashSet<String>()
-            val deduped = mutableListOf<SoundEntity>()
+            val uniqueItems = mutableListOf<SoundEntity>()
 
             for (item in combined) {
                 val keyUrl = item.previewUrl.orEmpty()
                 if (seenIds.add(item.id) && (keyUrl.isEmpty() || seenUrls.add(keyUrl))) {
-                    val existing = soundDao.getSoundById(item.id)
-                    deduped.add(
-                        if (existing != null) {
-                            item.copy(
-                                isFavorite = existing.isFavorite,
-                                localFilePath = existing.localFilePath
-                            )
-                        } else {
-                            item
-                        }
+                    uniqueItems.add(item)
+                }
+            }
+
+            val existingById = if (uniqueItems.isEmpty()) {
+                emptyMap()
+            } else {
+                soundDao.getSoundsByIds(uniqueItems.map { it.id }).associateBy { it.id }
+            }
+            val deduped = uniqueItems.map { item ->
+                val existing = existingById[item.id]
+                if (existing != null) {
+                    item.copy(
+                        isFavorite = existing.isFavorite,
+                        localFilePath = existing.localFilePath
                     )
+                } else {
+                    item
                 }
             }
 
@@ -585,7 +615,7 @@ class SoundRepositoryImpl(
                 val info = page.imageInfo?.firstOrNull() ?: return@mapNotNull null
                 val url = info.url ?: return@mapNotNull null
                 if (!url.startsWith("https://", ignoreCase = true)) return@mapNotNull null
-                val mime = info.mime?.lowercase().orEmpty()
+                val mime = info.mime?.lowercase(Locale.ROOT).orEmpty()
                 val size = info.size ?: 0L
                 val durationSec = info.duration
 
@@ -652,6 +682,8 @@ class SoundRepositoryImpl(
                     defaultVolume = 0.75f
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             emptyList()
         }
@@ -692,7 +724,7 @@ class SoundRepositoryImpl(
                 }
 
                 val licenseStr = listOfNotNull(
-                    item.license?.uppercase(),
+                    item.license?.uppercase(Locale.ROOT),
                     item.licenseVersion
                 ).joinToString(" ").ifBlank { "Open License" }
                 val category = inferCategory(title, "$creator ${item.attribution.orEmpty()}", source = "openverse")
@@ -712,6 +744,8 @@ class SoundRepositoryImpl(
                     defaultVolume = 0.75f
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             emptyList()
         }
@@ -780,7 +814,7 @@ class SoundRepositoryImpl(
                             val badge = "Full Track • ${SleepAudioQualityFilter.formatDurationBadge(durationSec)}"
 
                             SoundEntity(
-                                id = "ia_${identifier.take(24)}_${fileName.hashCode()}",
+                                id = buildArchiveSoundId(identifier, fileName),
                                 displayName = title.take(48),
                                 category = category,
                                 source = "archive",
@@ -791,12 +825,16 @@ class SoundRepositoryImpl(
                                 iconName = inferIconName(category, title),
                                 defaultVolume = 0.75f
                             )
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (_: Exception) {
                             null
                         }
                     }
                 }.awaitAll().filterNotNull()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             emptyList()
         }
@@ -804,7 +842,7 @@ class SoundRepositoryImpl(
 
     private suspend fun fetchRadioBrowserStations(query: String, limit: Int): List<SoundEntity> {
         return try {
-            val lowerQuery = query.lowercase()
+            val lowerQuery = query.lowercase(Locale.ROOT)
             val sleepTag = when {
                 "piano" in lowerQuery -> "piano"
                 "guitar" in lowerQuery || "harp" in lowerQuery || "instrumental" in lowerQuery || "cello" in lowerQuery || "flute" in lowerQuery -> "instrumental"
@@ -817,23 +855,31 @@ class SoundRepositoryImpl(
 
             var stations: List<com.brgvlabs.driftsound.data.network.RadioStationDto> = emptyList()
             for (mirrorService in AudioNetworkClient.radioBrowserServices) {
-                val mirrorResult = runCatching {
+                val mirrorResult = try {
                     val byTag = mirrorService.searchStations(
                         tag = sleepTag,
                         limit = limit
                     )
                     val byName = if (query.isNotBlank() && !query.equals(sleepTag, ignoreCase = true)) {
-                        runCatching {
+                        try {
                             mirrorService.searchStations(
                                 name = query,
                                 limit = limit
                             )
-                        }.getOrDefault(emptyList())
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
                     } else {
                         emptyList()
                     }
                     (byName + byTag).distinctBy { it.stationUuid ?: it.urlResolved }
-                }.getOrNull()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
                 if (!mirrorResult.isNullOrEmpty()) {
                     stations = mirrorResult
                     break
@@ -867,7 +913,7 @@ class SoundRepositoryImpl(
                 ).joinToString(" • ")
 
                 val badge = if (bitrate >= 96) "24/7 Live • ${bitrate}k" else "24/7 Live Stream"
-                val category = if (isInstrumentalText("$name $tags".lowercase())) {
+                val category = if (isInstrumentalText("$name $tags".lowercase(Locale.ROOT))) {
                     "Instrumental"
                 } else {
                     "Live Radio"
@@ -887,6 +933,8 @@ class SoundRepositoryImpl(
                     defaultVolume = 0.70f
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             emptyList()
         }
@@ -949,7 +997,7 @@ class SoundRepositoryImpl(
                 val request = Request.Builder().url(url).build()
                 var withinLimit = false
                 AudioNetworkClient.okHttpClient.newCall(request).execute().use { response ->
-                    val contentType = response.header("Content-Type")?.lowercase().orEmpty()
+                    val contentType = response.header("Content-Type")?.lowercase(Locale.ROOT).orEmpty()
                     val contentLength = response.body?.contentLength() ?: -1L
                     if (response.isSuccessful && !contentType.contains("text/html") &&
                         contentLength <= MAX_REMOTE_AUDIO_BYTES
@@ -993,6 +1041,9 @@ class SoundRepositoryImpl(
                 } else {
                     tempFile.delete()
                 }
+            } catch (e: CancellationException) {
+                tempFile.delete()
+                throw e
             } catch (_: Exception) {
                 tempFile.delete()
             }
@@ -1125,7 +1176,7 @@ class SoundRepositoryImpl(
     }
 
     private fun guessExtension(url: String?): String {
-        val pathOnly = url?.substringBefore('?')?.substringBefore('#')?.lowercase().orEmpty()
+        val pathOnly = url?.substringBefore('?')?.substringBefore('#')?.lowercase(Locale.ROOT).orEmpty()
         return when {
             pathOnly.endsWith(".ogg") || pathOnly.endsWith(".oga") || pathOnly.contains(".ogg/") -> "ogg"
             pathOnly.endsWith(".wav") || pathOnly.contains(".wav/") -> "wav"
@@ -1164,7 +1215,7 @@ class SoundRepositoryImpl(
     }
 
     private fun inferIconName(category: String, title: String = ""): String {
-        val lowerTitle = title.lowercase()
+        val lowerTitle = title.lowercase(Locale.ROOT)
         return when {
             "bowl" in lowerTitle || "tibetan" in lowerTitle || "zen" in lowerTitle -> "spa"
             category == "Instrumental" || category == "Sleep Music" -> "music_note"

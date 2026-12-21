@@ -24,6 +24,9 @@ interface SoundDao {
     @Query("SELECT * FROM sounds WHERE id = :id")
     suspend fun getSoundById(id: String): SoundEntity?
 
+    @Query("SELECT * FROM sounds WHERE id IN (:ids)")
+    suspend fun getSoundsByIds(ids: List<String>): List<SoundEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSounds(sounds: List<SoundEntity>)
 
@@ -57,9 +60,6 @@ interface SoundDao {
     @Query("DELETE FROM synth_presets WHERE id = :presetId")
     suspend fun deleteSynthPreset(presetId: Int)
 
-    @Query("SELECT COUNT(*) FROM sounds WHERE source = 'generated'")
-    suspend fun countCoreSounds(): Int
-
     @Query("SELECT COUNT(*) FROM sounds WHERE source != 'generated' AND source != 'bundled'")
     suspend fun countRemoteSounds(): Int
 
@@ -68,9 +68,6 @@ interface SoundDao {
 
     @Query("UPDATE sounds SET localFilePath = NULL")
     suspend fun clearAllLocalFilePaths()
-
-    @Query("DELETE FROM sounds WHERE source != 'generated' AND source != 'bundled'")
-    suspend fun clearRemoteCache()
 
     @Query("DELETE FROM sounds WHERE source != 'generated' AND source != 'bundled' AND isFavorite = 0 AND id NOT IN (:protectedIds)")
     suspend fun clearUnusedRemoteSounds(protectedIds: List<String>)
@@ -81,7 +78,7 @@ interface SoundDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertUsageSession(session: UsageSession): Long
 
-    @Query("SELECT * FROM usage_sessions WHERE startedAtMillis >= :sinceMillis ORDER BY startedAtMillis DESC")
+    @Query("SELECT * FROM usage_sessions WHERE startedAtMillis + (durationSeconds * 1000) >= :sinceMillis ORDER BY startedAtMillis DESC")
     fun getUsageSessionsSince(sinceMillis: Long): Flow<List<UsageSession>>
 
     @Query("SELECT * FROM usage_sessions ORDER BY startedAtMillis DESC LIMIT :limit")

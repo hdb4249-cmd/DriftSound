@@ -190,9 +190,7 @@ fun SynthScreen(
                         ) {
                             Icon(
                                 imageVector = if (synthState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = stringResource(
-                                    if (synthState.isPlaying) R.string.cd_pause_synth else R.string.cd_play_synth
-                                ),
+                                contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -221,7 +219,7 @@ fun SynthScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Default.GraphicEq,
-                                    contentDescription = stringResource(R.string.cd_frequency_response),
+                                    contentDescription = null,
                                     tint = accentColor,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -488,7 +486,7 @@ fun SynthScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.BookmarkAdd,
-                                    contentDescription = stringResource(R.string.cd_save_sleep_frequency),
+                                    contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -528,7 +526,7 @@ fun SynthScreen(
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Default.Tune,
-                                    contentDescription = profileTitle,
+                                    contentDescription = null,
                                     modifier = Modifier.size(16.dp),
                                     tint = accentColor
                                 )
@@ -773,7 +771,7 @@ private fun SavedSynthPresetCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "${preset.noiseColor.lowercase().replaceFirstChar { it.uppercase() }} • ${formatFreq(preset.highPassHz)} – ${formatFreq(preset.lowPassHz)}",
+                    text = "${preset.noiseColor.lowercase(Locale.ROOT).replaceFirstChar { it.uppercase(Locale.ROOT) }} • ${formatFreq(preset.highPassHz)} – ${formatFreq(preset.lowPassHz)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -792,7 +790,7 @@ private fun SavedSynthPresetCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.PlayArrow,
-                        contentDescription = stringResource(R.string.cd_play_preset),
+                        contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))

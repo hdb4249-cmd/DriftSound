@@ -1,5 +1,6 @@
 package com.brgvlabs.driftsound.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -64,9 +65,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.annotation.StringRes
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -74,8 +75,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.brgvlabs.driftsound.R
 import com.brgvlabs.driftsound.data.repository.SleepAudioQualityFilter
 import com.brgvlabs.driftsound.ui.components.ActiveMixerBar
@@ -173,16 +172,9 @@ fun HomeScreen(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                         ) {
                             Box(modifier = Modifier.fillMaxSize()) {
-                                val heroContext = LocalContext.current
-                                val heroRequest = remember(heroContext) {
-                                    ImageRequest.Builder(heroContext)
-                                        .data(R.drawable.img_hero_banner_1784793495825)
-                                        .crossfade(160)
-                                        .build()
-                                }
-                                AsyncImage(
-                                    model = heroRequest,
-                                    contentDescription = stringResource(R.string.cd_hero_background),
+                                Image(
+                                    painter = painterResource(id = R.drawable.img_hero_banner_1784793495825),
+                                    contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -229,7 +221,7 @@ fun HomeScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.BarChart,
-                                                contentDescription = stringResource(R.string.cd_weekly_sleep_stats),
+                                                contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.secondary,
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -258,7 +250,7 @@ fun HomeScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Brightness4,
-                                                contentDescription = stringResource(R.string.cd_night_display_brightness),
+                                                contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -287,7 +279,7 @@ fun HomeScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.AutoAwesome,
-                                                contentDescription = stringResource(R.string.cd_open_visuals),
+                                                contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onPrimary,
                                                 modifier = Modifier.size(16.dp)
                                             )
@@ -411,7 +403,7 @@ fun HomeScreen(
                                     } else {
                                         Icon(
                                             imageVector = Icons.Default.Public,
-                                            contentDescription = stringResource(R.string.cd_search_online_tracks),
+                                            contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -499,7 +491,7 @@ fun HomeScreen(
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Default.Clear,
-                                            contentDescription = stringResource(R.string.cd_clear_selected_tags),
+                                            contentDescription = null,
                                             modifier = Modifier.size(15.dp)
                                         )
                                     },
@@ -522,7 +514,7 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Spa,
-                                    contentDescription = stringResource(R.string.cd_sleep_safe_filter),
+                                    contentDescription = null,
                                     tint = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier.size(15.dp)
                                 )
@@ -559,7 +551,7 @@ fun HomeScreen(
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Default.PlayArrow,
-                                            contentDescription = stringResource(R.string.cd_play_sound, presetTitle),
+                                            contentDescription = null,
                                             modifier = Modifier.size(16.dp),
                                             tint = MaterialTheme.colorScheme.primary
                                         )
@@ -591,7 +583,7 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.NightsStay,
-                                    contentDescription = stringResource(R.string.cd_no_sounds_found),
+                                    contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(36.dp)
                                 )

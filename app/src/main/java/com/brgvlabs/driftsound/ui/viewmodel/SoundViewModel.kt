@@ -24,17 +24,19 @@ import com.brgvlabs.driftsound.playback.SoundPlayerEngine
 import com.brgvlabs.driftsound.ui.components.CuratedVisualBackdrop
 import com.brgvlabs.driftsound.ui.components.CuratedVisualBackdrops
 import com.brgvlabs.driftsound.ui.components.VisualScene
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -120,14 +122,6 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = SleepAppearanceSettings()
         )
 
-    val nightDimLevel: StateFlow<Float> = appearanceSettings
-        .map { (1.0f - it.nightBrightness).coerceIn(0.0f, 0.85f) }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = (1.0f - SleepAppearanceSettings().nightBrightness).coerceIn(0.0f, 0.85f)
-        )
-
     val synthPresets: StateFlow<List<SynthPreset>> = repository.getAllSynthPresets()
         .stateIn(
             scope = viewModelScope,
@@ -139,6 +133,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     private var searchDebounceJob: Job? = null
     private var mixLaunchJob: Job? = null
     private val activeCacheJobs = ConcurrentHashMap<String, Job>()
+    private val activeToggleJobs = ConcurrentHashMap<String, Job>()
 
     val allSounds: StateFlow<List<SoundEntity>> = repository.getAllSounds()
         .stateIn(
@@ -165,7 +160,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                 (localSounds + syncedRemote).distinctBy { it.id }
             }
         } else {
-            val localMatches = localSounds.filter { sound ->
+            val matchesQueryAndTags: (SoundEntity) -> Boolean = { sound ->
                 val matchesQuery = trimmedQuery.isBlank() ||
                     sound.displayName.contains(trimmedQuery, ignoreCase = true) ||
                     sound.category.contains(trimmedQuery, ignoreCase = true) ||
@@ -174,11 +169,10 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                 val matchesTags = SleepAudioQualityFilter.matchesAnyTag(sound, activeTags)
                 matchesQuery && matchesTags
             }
+            val localMatches = localSounds.filter(matchesQueryAndTags)
             val syncedRemote = remoteSearchResults
                 .map { remote -> localById[remote.id] ?: remote }
-                .filter { sound ->
-                    SleepAudioQualityFilter.matchesAnyTag(sound, activeTags)
-                }
+                .filter(matchesQueryAndTags)
             (localMatches + syncedRemote).distinctBy { it.id }
         }
 
@@ -376,8 +370,9 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (next.isNotEmpty()) {
+            val effectiveQuery = trimmedQuery.takeIf { it.length >= 2 }.orEmpty()
             val combinedQuery = listOf(
-                trimmedQuery,
+                effectiveQuery,
                 SleepAudioQualityFilter.buildOnlineQueryForTags(next)
             ).filter { it.isNotBlank() }.joinToString(" ")
             searchDebounceJob = viewModelScope.launch {
@@ -418,16 +413,31 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
             _statusBannerMessage.value = null
             return
         }
-        if (trimmed.length >= 2) {
-            val queryWithTags = if (_selectedTags.value.isNotEmpty()) {
-                "$trimmed ${SleepAudioQualityFilter.buildOnlineQueryForTags(_selectedTags.value)}"
-            } else {
-                trimmed
-            }
+        if (trimmed.isEmpty()) {
+            _searchAudioResults.value = emptyList()
+            _isDiscoveringOnline.value = false
+            _statusBannerMessage.value = null
+            val tagQuery = SleepAudioQualityFilter.buildOnlineQueryForTags(_selectedTags.value)
             searchDebounceJob = viewModelScope.launch {
-                delay(550L)
-                executeGlobalAudioSearch(queryWithTags)
+                delay(420L)
+                executeGlobalAudioSearch(tagQuery)
             }
+            return
+        }
+        if (trimmed.length < 2) {
+            _searchAudioResults.value = emptyList()
+            _isDiscoveringOnline.value = false
+            _statusBannerMessage.value = null
+            return
+        }
+        val queryWithTags = if (_selectedTags.value.isNotEmpty()) {
+            "$trimmed ${SleepAudioQualityFilter.buildOnlineQueryForTags(_selectedTags.value)}"
+        } else {
+            trimmed
+        }
+        searchDebounceJob = viewModelScope.launch {
+            delay(550L)
+            executeGlobalAudioSearch(queryWithTags)
         }
     }
 
@@ -451,7 +461,12 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun executeGlobalAudioSearch(term: String, explicitTrigger: Boolean = false) {
         _isDiscoveringOnline.value = true
         _statusBannerMessage.value = null
-        val fetched = repository.searchGlobalAudio(term)
+        val fetched = try {
+            repository.searchGlobalAudio(term)
+        } catch (e: CancellationException) {
+            throw e
+        }
+        if (!currentCoroutineContext().isActive) return
         if (explicitTrigger || _searchQuery.value.isNotBlank() || _selectedTags.value.isNotEmpty()) {
             _searchAudioResults.value = fetched
         }
@@ -502,11 +517,6 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setVisualIntensity(value: Float) {
         _visualIntensity.value = value.coerceIn(0.15f, 1.0f)
-    }
-
-    fun setNightDimLevel(value: Float) {
-        val clamped = value.coerceIn(0.0f, 0.85f)
-        setNightBrightness((1.0f - clamped).coerceIn(0.15f, 1.0f))
     }
 
     fun setOledPureBlack(enabled: Boolean) {
@@ -603,15 +613,18 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         if (_loadingSoundIds.value.contains(sound.id)) return
         retriedCorruptSoundIds.remove(sound.id)
         if (activeMix.value.containsKey(sound.id)) {
+            activeToggleJobs.remove(sound.id)?.cancel()
             playerEngine.stopSound(sound.id)
             return
         }
 
-        viewModelScope.launch {
+        val job = viewModelScope.launch {
             _loadingSoundIds.value = _loadingSoundIds.value + sound.id
             try {
                 repository.saveSound(sound)
                 startConfiguredSound(sound)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 repository.invalidateCachedAudio(sound)
                 _statusBannerMessage.value = getApplication<Application>().getString(
@@ -621,6 +634,10 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 _loadingSoundIds.value = _loadingSoundIds.value - sound.id
             }
+        }
+        activeToggleJobs[sound.id] = job
+        job.invokeOnCompletion {
+            activeToggleJobs.remove(sound.id, job)
         }
     }
 
@@ -649,11 +666,14 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stopSound(soundId: String) {
+        activeToggleJobs.remove(soundId)?.cancel()
         playerEngine.stopSound(soundId)
     }
 
     fun stopAllPlayback() {
         mixLaunchJob?.cancel()
+        activeToggleJobs.values.forEach { it.cancel() }
+        activeToggleJobs.clear()
         playerEngine.stopAll()
     }
 
@@ -720,6 +740,8 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     fun clearCache(onComplete: ((Boolean) -> Unit)? = null) {
         mixLaunchJob?.cancel()
         searchDebounceJob?.cancel()
+        activeToggleJobs.values.forEach { it.cancel() }
+        activeToggleJobs.clear()
         activeCacheJobs.values.forEach { it.cancel() }
         activeCacheJobs.clear()
         viewModelScope.launch {

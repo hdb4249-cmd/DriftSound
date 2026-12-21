@@ -22,6 +22,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.brgvlabs.driftsound.MainActivity
 import com.brgvlabs.driftsound.R
+import java.util.concurrent.atomic.AtomicLong
 
 object PlaybackControlBus {
     @Volatile
@@ -35,7 +36,7 @@ class PlaybackService : MediaSessionService() {
         private const val CHANNEL_ID = "driftsound_playback_channel"
         private const val NOTIFICATION_ID = 1001
         private const val MIN_NOTIFY_INTERVAL_MS = 450L
-        private const val DEFAULT_WAKELOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L
+        private const val DEFAULT_WAKELOCK_TIMEOUT_MS = 12L * 60L * 60L * 1000L
 
         const val ACTION_UPDATE = "com.brgvlabs.driftsound.playback.ACTION_UPDATE"
         const val ACTION_STOP_ALL = "com.brgvlabs.driftsound.playback.ACTION_STOP_ALL"
@@ -43,6 +44,9 @@ class PlaybackService : MediaSessionService() {
         const val EXTRA_ACTIVE_COUNT = "extra_active_count"
         const val EXTRA_HOLD_WAKELOCK = "extra_hold_wakelock"
         const val EXTRA_IS_PLAYING = "extra_is_playing"
+        private const val EXTRA_STATE_EPOCH = "extra_state_epoch"
+
+        private val stateEpoch = AtomicLong(0L)
 
         @Volatile
         private var runningInstance: PlaybackService? = null
@@ -85,10 +89,12 @@ class PlaybackService : MediaSessionService() {
             activeCount: Int,
             summary: String,
             holdWakeLock: Boolean = false,
-            isPlaying: Boolean = activeCount > 0
+            isPlaying: Boolean = activeCount > 0,
+            forceWakeLockRefresh: Boolean = false
         ) {
             try {
                 if (activeCount <= 0) {
+                    stateEpoch.incrementAndGet()
                     cancelPendingFlush()
                     lastActiveCount = 0
                     lastSummary = ""
@@ -118,6 +124,7 @@ class PlaybackService : MediaSessionService() {
 
                 // Deduplicate identical state updates and cancel any stale queued flush
                 if (activeService != null &&
+                    !forceWakeLockRefresh &&
                     activeCount == lastActiveCount &&
                     normalizedSummary == lastSummary &&
                     holdWakeLock == lastHoldWakeLock &&
@@ -132,8 +139,8 @@ class PlaybackService : MediaSessionService() {
                     val countChanged = activeCount != lastActiveCount
                     val playStateChanged = isPlaying != lastIsPlaying
                     val wakeChanged = holdWakeLock != lastHoldWakeLock
-                    if (wakeChanged) {
-                        activeService.syncWakeLock(holdWakeLock)
+                    if (wakeChanged || (holdWakeLock && forceWakeLockRefresh)) {
+                        activeService.syncWakeLock(holdWakeLock, forceRefresh = forceWakeLockRefresh)
                         lastHoldWakeLock = holdWakeLock
                     }
                     val elapsed = now - lastNotifyElapsedMs
@@ -180,12 +187,14 @@ class PlaybackService : MediaSessionService() {
                 lastIsPlaying = isPlaying
                 lastNotifyElapsedMs = now
 
+                val epoch = stateEpoch.incrementAndGet()
                 val intent = Intent(context, PlaybackService::class.java).apply {
                     action = ACTION_UPDATE
                     putExtra(EXTRA_ACTIVE_COUNT, activeCount)
                     putExtra(EXTRA_SOUND_SUMMARY, normalizedSummary)
                     putExtra(EXTRA_HOLD_WAKELOCK, holdWakeLock)
                     putExtra(EXTRA_IS_PLAYING, isPlaying)
+                    putExtra(EXTRA_STATE_EPOCH, epoch)
                 }
                 ContextCompat.startForegroundService(context, intent)
             } catch (_: Exception) {
@@ -285,12 +294,20 @@ class PlaybackService : MediaSessionService() {
                 ?: getString(R.string.notification_default_summary)
             val holdWakeLock = intent.getBooleanExtra(EXTRA_HOLD_WAKELOCK, false)
             val isPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, count > 0)
+            val intentEpoch = intent.getLongExtra(EXTRA_STATE_EPOCH, 0L)
 
             // Guarantee foreground promotion immediately on API 26+ before returning from onStartCommand
-            startForegroundCompat(buildNotification(count, summary))
+            startForegroundCompat(buildNotification(count.coerceAtLeast(1), summary))
 
             if (count <= 0) {
                 clearSessionAndStop(startId, force = true)
+            } else if (intentEpoch < stateEpoch.get()) {
+                // Stale start intent superseded by a later Stop or Play transition;
+                // tear down without clobbering static state owned by a newer queued start.
+                releaseWakeLock()
+                sessionPlayer?.clearMixState()
+                stopForegroundCompat()
+                stopSelfResult(startId)
             } else {
                 isStopping = false
                 runningInstance = this
@@ -381,19 +398,19 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private fun syncWakeLock(shouldHold: Boolean) {
+    private fun syncWakeLock(shouldHold: Boolean, forceRefresh: Boolean = false) {
         if (shouldHold) {
-            acquireWakeLock()
+            acquireWakeLock(forceRefresh = forceRefresh)
         } else {
             releaseWakeLock()
         }
     }
 
-    private fun acquireWakeLock() {
+    private fun acquireWakeLock(forceRefresh: Boolean = false) {
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
             val existing = wakeLock
-            if (existing != null && existing.isHeld) return
+            if (existing != null && existing.isHeld && !forceRefresh) return
             val lock = existing ?: pm.newWakeLock(
                 PowerManager.PARTIAL_WAKE_LOCK,
                 "DriftSound:PlaybackWakeLock"

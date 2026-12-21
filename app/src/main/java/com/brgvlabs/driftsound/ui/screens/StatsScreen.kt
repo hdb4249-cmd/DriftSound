@@ -63,6 +63,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import android.text.format.DateFormat
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -210,7 +212,7 @@ fun StatsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.GraphicEq,
-                                contentDescription = stringResource(R.string.cd_active_audio_session),
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -291,7 +293,7 @@ fun StatsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.History,
-                            contentDescription = stringResource(R.string.cd_sound_usage_history),
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -327,7 +329,7 @@ fun StatsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.NightsStay,
-                                contentDescription = stringResource(R.string.cd_no_sessions_yet),
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(34.dp)
                             )
@@ -911,8 +913,15 @@ private fun CategoryBreakdownCard(
 
 @Composable
 private fun UsageHistoryRow(session: UsageSession) {
-    val timeFormatter = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
-    val formattedStart = remember(session.startedAtMillis) {
+    val context = LocalContext.current
+    val is24Hour = DateFormat.is24HourFormat(context)
+    val timeFormatter = remember(is24Hour) {
+        SimpleDateFormat(
+            if (is24Hour) "MMM d, HH:mm" else "MMM d, h:mm a",
+            Locale.getDefault()
+        )
+    }
+    val formattedStart = remember(session.startedAtMillis, is24Hour) {
         timeFormatter.format(Date(session.startedAtMillis))
     }
 
@@ -985,7 +994,7 @@ private fun UsageHistoryRow(session: UsageSession) {
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Timer,
-                                contentDescription = stringResource(R.string.cd_completed_with_timer),
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.tertiary,
                                 modifier = Modifier.size(12.dp)
                             )

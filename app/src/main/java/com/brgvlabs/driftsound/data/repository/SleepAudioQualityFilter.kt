@@ -98,7 +98,7 @@ object SleepAudioQualityFilter {
             matchCategories = setOf("White Noise", "Pink Noise", "Brown Noise", "Sleep Music", "Fan", "Train"),
             matchKeywords = setOf(
                 "sleep", "ambient", "drone", "calm", "deep", "binaural", "noise",
-                "meditation", "delta", "dream", "relax", "soothing", "tranquil"
+                "meditation", "delta", "dream", "relax", "relaxation", "soothing", "tranquil"
             )
         ),
         SleepSearchTag(
@@ -252,15 +252,14 @@ object SleepAudioQualityFilter {
             append(' ')
             append(sound.source.lowercase(Locale.US))
             append(' ')
-            append(sound.license.lowercase(Locale.US))
-            append(' ')
             append(sound.attributionText.orEmpty().lowercase(Locale.US))
             append(' ')
         }
 
         return activeTags.any { tag ->
-            tag.matchCategories.any { it.equals(sound.category, ignoreCase = true) } ||
-                tag.matchKeywords.any { kw -> searchableText.contains(kw) }
+            (tag.id == "live_radio" && sound.source.equals("radiobrowser", ignoreCase = true)) ||
+                tag.matchCategories.any { it.equals(sound.category, ignoreCase = true) } ||
+                tag.matchKeywords.any { kw -> containsWordOrPhrase(searchableText, kw) }
         }
     }
 
