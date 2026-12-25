@@ -6,8 +6,10 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.brgvlabs.driftsound.ads.StudioPassPolicy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -43,6 +45,7 @@ class SleepPreferencesStore(private val context: Context) {
         val ANIMATED_GRADIENT = booleanPreferencesKey("animated_gradient")
         val GRADIENT_THEME = stringPreferencesKey("gradient_theme")
         val NOTIFICATION_PROMPT_SHOWN = booleanPreferencesKey("notification_prompt_shown")
+        val STUDIO_PASS_UNTIL_MILLIS = longPreferencesKey("studio_pass_until_millis")
     }
 
     val settingsFlow: Flow<SleepAppearanceSettings> = context.sleepSettingsDataStore.data
@@ -60,6 +63,15 @@ class SleepPreferencesStore(private val context: Context) {
                 animatedGradientEnabled = prefs[Keys.ANIMATED_GRADIENT] ?: true,
                 gradientTheme = theme
             )
+        }
+
+    val studioPassUntilMillisFlow: Flow<Long> = context.sleepSettingsDataStore.data
+        .catch {
+            emit(androidx.datastore.preferences.core.emptyPreferences())
+        }
+        .map { prefs ->
+            val raw = prefs[Keys.STUDIO_PASS_UNTIL_MILLIS] ?: 0L
+            StudioPassPolicy.clampStudioPassUntil(raw, System.currentTimeMillis())
         }
 
     suspend fun setOledPureBlack(enabled: Boolean) {
@@ -84,6 +96,14 @@ class SleepPreferencesStore(private val context: Context) {
 
     suspend fun setGradientTheme(theme: SleepGradientTheme) {
         context.sleepSettingsDataStore.edit { it[Keys.GRADIENT_THEME] = theme.name }
+    }
+
+    suspend fun grantStudioPass24Hours(nowMillis: Long = System.currentTimeMillis()): Long {
+        val grantedUntil = StudioPassPolicy.computeGrantedPassUntil(nowMillis)
+        context.sleepSettingsDataStore.edit {
+            it[Keys.STUDIO_PASS_UNTIL_MILLIS] = grantedUntil
+        }
+        return grantedUntil
     }
 
     suspend fun hasShownNotificationPrompt(): Boolean {

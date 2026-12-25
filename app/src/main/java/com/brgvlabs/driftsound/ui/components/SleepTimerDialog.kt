@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -37,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.brgvlabs.driftsound.R
+import com.brgvlabs.driftsound.ads.StudioPassPolicy
 
 @Composable
 fun SleepTimerDialog(
@@ -45,7 +49,9 @@ fun SleepTimerDialog(
     onCancelTimer: () -> Unit,
     onDismiss: () -> Unit,
     showSleepModeOption: Boolean = false,
-    onEnterSleepMode: (() -> Unit)? = null
+    onEnterSleepMode: (() -> Unit)? = null,
+    isStudioPassActive: Boolean = false,
+    onRequestStudioPass: ((onUnlocked: () -> Unit) -> Unit)? = null
 ) {
     var startOledSleepModeWithTimer by remember { mutableStateOf(showSleepModeOption) }
 
@@ -57,7 +63,8 @@ fun SleepTimerDialog(
             Column(
                 modifier = Modifier
                     .padding(24.dp)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -121,7 +128,7 @@ fun SleepTimerDialog(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                val presetMinutes = listOf(15, 30, 45, 60, 90)
+                val presetMinutes = StudioPassPolicy.ALL_SLEEP_TIMER_MINUTES
 
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -133,13 +140,27 @@ fun SleepTimerDialog(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             rowMinutes.forEach { min ->
+                                val isLocked = StudioPassPolicy.isSleepTimerLocked(min, isStudioPassActive)
+                                val label = if (min >= 120 && min % 60 == 0) {
+                                    stringResource(R.string.sleep_timer_preset_hours, min / 60)
+                                } else {
+                                    stringResource(R.string.sleep_timer_preset_minutes, min)
+                                }
                                 OutlinedButton(
                                     onClick = {
-                                        onSetTimer(min)
-                                        if (showSleepModeOption && startOledSleepModeWithTimer) {
-                                            onEnterSleepMode?.invoke()
+                                        val applyTimer = {
+                                            onSetTimer(min)
+                                            if (showSleepModeOption && startOledSleepModeWithTimer) {
+                                                onEnterSleepMode?.invoke()
+                                            }
+                                            onDismiss()
                                         }
-                                        onDismiss()
+                                        if (isLocked && onRequestStudioPass != null) {
+                                            onDismiss()
+                                            onRequestStudioPass(applyTimer)
+                                        } else {
+                                            applyTimer()
+                                        }
                                     },
                                     modifier = Modifier
                                         .weight(1f)
@@ -147,7 +168,16 @@ fun SleepTimerDialog(
                                         .testTag("timer_option_$min"),
                                     shape = RoundedCornerShape(14.dp)
                                 ) {
-                                    Text(text = stringResource(R.string.sleep_timer_preset_minutes, min))
+                                    Text(text = label, maxLines = 1)
+                                    if (isLocked) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = stringResource(R.string.cd_studio_pass_locked),
+                                            tint = MaterialTheme.colorScheme.tertiary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
                                 }
                             }
                             if (rowMinutes.size == 1) {

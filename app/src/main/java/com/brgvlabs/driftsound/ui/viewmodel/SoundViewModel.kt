@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.brgvlabs.driftsound.R
+import com.brgvlabs.driftsound.ads.StudioPassPolicy
 import com.brgvlabs.driftsound.data.db.AppDatabase
 import com.brgvlabs.driftsound.data.model.CustomMix
 import com.brgvlabs.driftsound.data.model.SoundEntity
@@ -122,6 +123,31 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = SleepAppearanceSettings()
         )
 
+    private val _studioPassUntilMillis = MutableStateFlow(0L)
+    private val _studioPassNowMillis = MutableStateFlow(System.currentTimeMillis())
+
+    val studioPassRemainingMillis: StateFlow<Long> = combine(
+        _studioPassUntilMillis,
+        _studioPassNowMillis
+    ) { untilMillis, nowMillis ->
+        StudioPassPolicy.remainingStudioPassMillis(untilMillis, nowMillis)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = 0L
+    )
+
+    val isStudioPassActive: StateFlow<Boolean> = combine(
+        _studioPassUntilMillis,
+        _studioPassNowMillis
+    ) { untilMillis, nowMillis ->
+        StudioPassPolicy.isStudioPassActive(untilMillis, nowMillis)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = false
+    )
+
     val synthPresets: StateFlow<List<SynthPreset>> = repository.getAllSynthPresets()
         .stateIn(
             scope = viewModelScope,
@@ -220,6 +246,20 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
             )
 
     init {
+        viewModelScope.launch {
+            preferencesStore.studioPassUntilMillisFlow.collect { untilMillis ->
+                _studioPassUntilMillis.value = untilMillis
+                _studioPassNowMillis.value = System.currentTimeMillis()
+            }
+        }
+
+        viewModelScope.launch {
+            while (currentCoroutineContext().isActive) {
+                delay(30_000L)
+                _studioPassNowMillis.value = System.currentTimeMillis()
+            }
+        }
+
         viewModelScope.launch {
             sessionManager.sleepTimerFinishedEvents.collect {
                 _isSleepModeActive.value = false
@@ -694,6 +734,20 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelSleepTimer() {
         playerEngine.cancelSleepTimer()
+    }
+
+    fun grantStudioPass24Hours() {
+        val now = System.currentTimeMillis()
+        val grantedUntil = StudioPassPolicy.computeGrantedPassUntil(now)
+        _studioPassUntilMillis.value = grantedUntil
+        _studioPassNowMillis.value = now
+        viewModelScope.launch {
+            preferencesStore.grantStudioPass24Hours(now)
+        }
+    }
+
+    fun refreshStudioPassState() {
+        _studioPassNowMillis.value = System.currentTimeMillis()
     }
 
     fun saveCurrentMix(mixName: String) {

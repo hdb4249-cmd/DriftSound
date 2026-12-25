@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Brightness4
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.brgvlabs.driftsound.R
+import com.brgvlabs.driftsound.ads.StudioPassPolicy
 import com.brgvlabs.driftsound.data.preferences.MAX_WARM_EYE_CARE_TINT
 import com.brgvlabs.driftsound.data.preferences.SleepAppearanceSettings
 import com.brgvlabs.driftsound.data.preferences.SleepGradientTheme
@@ -52,7 +54,8 @@ fun NightDisplayDialog(
     onWarmEyeCareChange: (Float) -> Unit,
     onGradientThemeSelected: (SleepGradientTheme) -> Unit,
     onEnterSleepMode: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    isStudioPassActive: Boolean = false
 ) {
     Dialog(onDismissRequest = onDismiss) {
         EyeCareDialogCard(
@@ -138,10 +141,21 @@ fun NightDisplayDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     SleepGradientTheme.entries.forEach { theme ->
+                        val isLocked = StudioPassPolicy.isThemeLocked(theme, isStudioPassActive)
                         FilterChip(
                             selected = theme == appearance.gradientTheme,
                             onClick = { onGradientThemeSelected(theme) },
-                            label = { Text(theme.label, fontSize = 11.sp) }
+                            label = { Text(theme.label, fontSize = 11.sp) },
+                            trailingIcon = if (isLocked) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Default.Lock,
+                                        contentDescription = stringResource(R.string.cd_studio_pass_locked),
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            } else null
                         )
                     }
                 }

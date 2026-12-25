@@ -22,15 +22,21 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Brightness4
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Policy
+import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -51,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.brgvlabs.driftsound.BuildConfig
 import com.brgvlabs.driftsound.R
+import com.brgvlabs.driftsound.ads.StudioPassPolicy
 import com.brgvlabs.driftsound.data.preferences.MAX_WARM_EYE_CARE_TINT
 import com.brgvlabs.driftsound.data.preferences.SleepGradientTheme
 import com.brgvlabs.driftsound.ui.viewmodel.SoundViewModel
@@ -59,6 +66,10 @@ import com.brgvlabs.driftsound.ui.viewmodel.SoundViewModel
 fun SettingsScreen(
     viewModel: SoundViewModel,
     onOpenStats: () -> Unit = {},
+    isPrivacyOptionsRequired: Boolean = false,
+    onOpenPrivacyOptions: () -> Unit = {},
+    onOpenPrivacyPolicy: () -> Unit = {},
+    onRequestStudioPass: ((onUnlocked: () -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var cacheClearSucceeded by remember { mutableStateOf<Boolean?>(null) }
@@ -66,6 +77,8 @@ fun SettingsScreen(
     val appearance by viewModel.appearanceSettings.collectAsStateWithLifecycle()
     val allSounds by viewModel.allSounds.collectAsStateWithLifecycle()
     val activeMix by viewModel.activeMix.collectAsStateWithLifecycle()
+    val isStudioPassActive by viewModel.isStudioPassActive.collectAsStateWithLifecycle()
+    val studioPassRemainingMillis by viewModel.studioPassRemainingMillis.collectAsStateWithLifecycle()
     val creditedTracks = remember(allSounds, activeMix) {
         (activeMix.values.map { it.sound } + allSounds)
             .filter { it.attributionRequired && !it.attributionText.isNullOrBlank() }
@@ -181,10 +194,27 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 SleepGradientTheme.entries.forEach { theme ->
+                                    val isLocked = StudioPassPolicy.isThemeLocked(theme, isStudioPassActive)
                                     FilterChip(
                                         selected = theme == appearance.gradientTheme,
-                                        onClick = { viewModel.setSleepGradientTheme(theme) },
-                                        label = { Text(theme.label, fontSize = 12.sp) }
+                                        onClick = {
+                                            if (isLocked && onRequestStudioPass != null) {
+                                                onRequestStudioPass { viewModel.setSleepGradientTheme(theme) }
+                                            } else {
+                                                viewModel.setSleepGradientTheme(theme)
+                                            }
+                                        },
+                                        label = { Text(theme.label, fontSize = 12.sp) },
+                                        trailingIcon = if (isLocked) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Default.Lock,
+                                                    contentDescription = stringResource(R.string.cd_studio_pass_locked),
+                                                    tint = MaterialTheme.colorScheme.tertiary,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                        } else null
                                     )
                                 }
                             }
@@ -299,6 +329,143 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(stringResource(R.string.settings_open_stats_button))
+                        }
+                    }
+                }
+            }
+
+            // 24-Hour Studio Pass Card
+            if (onRequestStudioPass != null) {
+                item {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_studio_pass_card"),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.WorkspacePremium,
+                                    contentDescription = null,
+                                    tint = if (isStudioPassActive) {
+                                        MaterialTheme.colorScheme.tertiary
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.studio_pass_settings_card_title),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (isStudioPassActive) {
+                                            stringResource(
+                                                R.string.studio_pass_settings_card_active,
+                                                StudioPassPolicy.formatRemainingCompact(studioPassRemainingMillis)
+                                            )
+                                        } else {
+                                            stringResource(R.string.studio_pass_settings_card_locked)
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Button(
+                                onClick = { onRequestStudioPass {} },
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("settings_studio_pass_button")
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        if (isStudioPassActive) {
+                                            R.string.studio_pass_settings_cta_active
+                                        } else {
+                                            R.string.studio_pass_settings_cta_locked
+                                        }
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Privacy & Ad Preferences Card
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_privacy_card"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.PrivacyTip,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = stringResource(R.string.settings_privacy_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+                        if (isPrivacyOptionsRequired) {
+                            OutlinedButton(
+                                onClick = onOpenPrivacyOptions,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("settings_privacy_options_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.VerifiedUser,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(R.string.settings_privacy_options_title))
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        }
+
+                        OutlinedButton(
+                            onClick = onOpenPrivacyPolicy,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_privacy_policy_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Policy,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.settings_privacy_policy_title))
                         }
                     }
                 }

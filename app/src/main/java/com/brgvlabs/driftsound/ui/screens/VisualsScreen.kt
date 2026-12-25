@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
@@ -78,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.brgvlabs.driftsound.R
+import com.brgvlabs.driftsound.ads.StudioPassPolicy
 import com.brgvlabs.driftsound.data.preferences.MAX_WARM_EYE_CARE_TINT
 import com.brgvlabs.driftsound.ui.components.AmbientVisualizerCanvas
 import com.brgvlabs.driftsound.ui.components.AnimatedSleepGradientBackground
@@ -92,6 +94,7 @@ import java.util.Locale
 @Composable
 fun VisualsScreen(
     viewModel: SoundViewModel,
+    onRequestStudioPass: ((onUnlocked: () -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val activeMix by viewModel.activeMix.collectAsStateWithLifecycle()
@@ -104,6 +107,7 @@ fun VisualsScreen(
     val backdrops by viewModel.curatedBackdrops.collectAsStateWithLifecycle()
     val backdropIndex by viewModel.currentBackdropIndex.collectAsStateWithLifecycle()
     val timerSecondsLeft by viewModel.timerRemainingSeconds.collectAsStateWithLifecycle()
+    val isStudioPassActive by viewModel.isStudioPassActive.collectAsStateWithLifecycle()
 
     var showTimerDialog by remember { mutableStateOf(false) }
     var isTuningExpanded by remember { mutableStateOf(false) }
@@ -240,11 +244,18 @@ fun VisualsScreen(
                                 onClick = { viewModel.setPhotoBackdropEnabled(false) },
                                 testTag = "background_mode_dark"
                             )
+                            val isPhotoLocked = StudioPassPolicy.isPhotoBackdropLocked(isStudioPassActive)
                             BackgroundModeOption(
                                 label = stringResource(R.string.visuals_mode_photo),
-                                icon = Icons.Default.PhotoLibrary,
+                                icon = if (isPhotoLocked) Icons.Default.Lock else Icons.Default.PhotoLibrary,
                                 selected = showPhotoBackdrop,
-                                onClick = { viewModel.setPhotoBackdropEnabled(true) },
+                                onClick = {
+                                    if (isPhotoLocked && onRequestStudioPass != null) {
+                                        onRequestStudioPass { viewModel.setPhotoBackdropEnabled(true) }
+                                    } else {
+                                        viewModel.setPhotoBackdropEnabled(true)
+                                    }
+                                },
                                 testTag = "toggle_photo_backdrop_button"
                             )
                         }
@@ -715,7 +726,9 @@ fun VisualsScreen(
             onCancelTimer = { viewModel.cancelSleepTimer() },
             onDismiss = { showTimerDialog = false },
             showSleepModeOption = true,
-            onEnterSleepMode = { viewModel.setSleepModeActive(true) }
+            onEnterSleepMode = { viewModel.setSleepModeActive(true) },
+            isStudioPassActive = isStudioPassActive,
+            onRequestStudioPass = onRequestStudioPass
         )
     }
 }
@@ -732,7 +745,9 @@ private fun BackgroundModeOption(
         onClick = onClick,
         shape = CircleShape,
         color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        modifier = Modifier.testTag(testTag)
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag(testTag)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),

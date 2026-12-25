@@ -171,8 +171,8 @@
     <string name="settings_stats_card_subtitle">View weekly relaxation charts, category mix, and recent listening sessions.</string>
     <string name="settings_open_stats_button">Open Weekly Sleep Stats</string>
     <string name="cd_free_for_everyone">Free for everyone</string>
-    <string name="settings_free_title">100% Free, Ad-Free &amp; No Sign-In</string>
-    <string name="settings_free_subtitle">All soundscapes, DSP synth filters, sleep timers, and visual effects are unlocked for everyone with zero accounts required.</string>
+    <string name="settings_free_title">Free Core Sleep Audio &amp; No Sign-In</string>
+    <string name="settings_free_subtitle">All core soundscapes, mixing, DSP synth shaping, and 15–60 min timers are free forever with zero accounts required. Optional 24-hour Studio Pass removes banners and unlocks overnight extras.</string>
     <string name="cd_cache">Cache</string>
     <string name="settings_storage_title">Offline Sound Storage</string>
     <string name="settings_storage_subtitle">Clear cached global audio downloads and synthesized WAV files to free device storage.</string>
@@ -301,4 +301,38 @@
     <string name="visuals_idle_no_audio">No audio playing</string>
     <string name="cd_collapse_sliders">Collapse sliders</string>
     <string name="cd_expand_sliders">Expand sliders</string>
+
+    <!-- Studio Pass, Ads & Privacy -->
+    <string name="studio_pass_title">24-Hour Studio Pass</string>
+    <string name="studio_pass_subtitle">Watch 1 short video to unlock everything for 24 hours</string>
+    <string name="studio_pass_active_subtitle">Active • %1$s remaining</string>
+    <string name="studio_pass_perk_ad_free">Ad-Free Night — hides bottom banners</string>
+    <string name="studio_pass_perk_timers">Overnight timers — 90m, 2h, and 8h fade-out</string>
+    <string name="studio_pass_perk_slots">Extra slots — save unlimited mixes &amp; synth presets</string>
+    <string name="studio_pass_perk_themes">Visual extras — scenic photos &amp; extra aurora themes</string>
+    <string name="studio_pass_free_note">Core audio, mixing, synth shaping, and 15–60 min timers stay free forever.</string>
+    <string name="studio_pass_watch_ad_cta">Watch 1 short video</string>
+    <string name="studio_pass_try_load_ad_cta">Load short video</string>
+    <string name="studio_pass_loading_ad">Loading video…</string>
+    <string name="studio_pass_active_button">Unlocked • %1$s left</string>
+    <string name="studio_pass_not_now">Not now</string>
+    <string name="studio_pass_home_pill_locked">24h Pass • Watch Ad</string>
+    <string name="studio_pass_home_pill_active">Studio Pass • %1$s left</string>
+    <string name="studio_pass_earned_snackbar">24-Hour Studio Pass unlocked — enjoy an ad-free night!</string>
+    <string name="studio_pass_unavailable_message">No video is ready right now. Check your connection and try again in a moment.</string>
+    <string name="studio_pass_ads_disabled_message">Rewarded video ads are not configured in this build yet.</string>
+    <string name="studio_pass_settings_card_title">24-Hour Studio Pass</string>
+    <string name="studio_pass_settings_card_locked">Watch 1 short video for ad-free nights, 90m/2h/8h timers, extra saved slots, and visual themes.</string>
+    <string name="studio_pass_settings_card_active">Active for %1$s • Banners hidden &amp; all extras unlocked.</string>
+    <string name="studio_pass_settings_cta_locked">Watch Ad to Unlock 24h</string>
+    <string name="studio_pass_settings_cta_active">View Pass Details</string>
+    <string name="sleep_timer_preset_hours">%1$d Hours</string>
+    <string name="cd_studio_pass_locked">Requires 24-Hour Studio Pass</string>
+    <string name="settings_privacy_title">Privacy &amp; Ad Preferences</string>
+    <string name="settings_privacy_options_title">Privacy Options</string>
+    <string name="settings_privacy_options_subtitle">Manage consent preferences for ads</string>
+    <string name="settings_privacy_policy_title">Privacy Policy</string>
+    <string name="settings_privacy_policy_subtitle">View DriftSound data and ad disclosures</string>
+    <string name="settings_privacy_policy_missing">Privacy Policy URL is not configured in this build yet.</string>
+    <string name="settings_privacy_error">Could not open privacy options right now. Please try again later.</string>
 </resources>

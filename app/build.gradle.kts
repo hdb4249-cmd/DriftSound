@@ -41,13 +41,44 @@ android {
 
   buildTypes {
     release {
+      val releaseAdmobAppId = (providers.gradleProperty("ADMOB_APP_ID").orNull
+        ?: System.getenv("ADMOB_APP_ID")
+        ?: "").replace("\"", "")
+      val releaseBannerId = (providers.gradleProperty("ADMOB_BANNER_ID").orNull
+        ?: System.getenv("ADMOB_BANNER_ID")
+        ?: "").replace("\"", "")
+      val releaseRewardedId = (providers.gradleProperty("ADMOB_REWARDED_ID").orNull
+        ?: System.getenv("ADMOB_REWARDED_ID")
+        ?: "").replace("\"", "")
+      val releasePrivacyUrl = (providers.gradleProperty("PRIVACY_POLICY_URL").orNull
+        ?: System.getenv("PRIVACY_POLICY_URL")
+        ?: "").replace("\"", "")
+
+      manifestPlaceholders["admobAppId"] = releaseAdmobAppId
+      buildConfigField("String", "ADMOB_APP_ID", "\"$releaseAdmobAppId\"")
+      buildConfigField("String", "ADMOB_BANNER_ID", "\"$releaseBannerId\"")
+      buildConfigField("String", "ADMOB_REWARDED_ID", "\"$releaseRewardedId\"")
+      buildConfigField("String", "PRIVACY_POLICY_URL", "\"$releasePrivacyUrl\"")
+
       isCrunchPngs = false
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
     }
-    debug { signingConfig = signingConfigs.getByName("debugConfig") }
+    debug {
+      val debugPrivacyUrl = (providers.gradleProperty("PRIVACY_POLICY_URL").orNull
+        ?: System.getenv("PRIVACY_POLICY_URL")
+        ?: "").replace("\"", "")
+
+      manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
+      buildConfigField("String", "ADMOB_APP_ID", "\"ca-app-pub-3940256099942544~3347511713\"")
+      buildConfigField("String", "ADMOB_BANNER_ID", "\"ca-app-pub-3940256099942544/6300978111\"")
+      buildConfigField("String", "ADMOB_REWARDED_ID", "\"ca-app-pub-3940256099942544/5224354917\"")
+      buildConfigField("String", "PRIVACY_POLICY_URL", "\"$debugPrivacyUrl\"")
+
+      signingConfig = signingConfigs.getByName("debugConfig")
+    }
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
@@ -101,7 +132,8 @@ dependencies {
   // implementation(libs.coil.compose)
   implementation(libs.androidx.media3.exoplayer)
   implementation(libs.androidx.media3.session)
-  // implementation(libs.play.services.ads)
+  implementation(libs.play.services.ads)
+  implementation(libs.user.messaging.platform)
   implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // Uncomment to use Firestore:

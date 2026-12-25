@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Timer
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.brgvlabs.driftsound.R
+import com.brgvlabs.driftsound.ads.StudioPassPolicy
 import com.brgvlabs.driftsound.playback.ActiveSoundState
 import java.util.Locale
 
@@ -68,6 +70,9 @@ fun ActiveMixerBar(
     onSaveMixClicked: (String) -> Unit,
     isSynthPlaying: Boolean = false,
     synthLabel: String? = null,
+    isStudioPassActive: Boolean = false,
+    savedMixCount: Int = 0,
+    onRequestStudioPass: ((onUnlocked: () -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (activeSounds.isEmpty() && !isSynthPlaying) return
@@ -271,16 +276,23 @@ fun ActiveMixerBar(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
+                        val isSaveLocked = !StudioPassPolicy.canSaveAdditionalSlot(savedMixCount, isStudioPassActive)
                         Button(
-                            onClick = { showSaveMixDialog = true },
+                            onClick = {
+                                if (isSaveLocked && onRequestStudioPass != null) {
+                                    onRequestStudioPass { showSaveMixDialog = true }
+                                } else {
+                                    showSaveMixDialog = true
+                                }
+                            },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary
                             ),
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Save,
-                                contentDescription = null,
+                                imageVector = if (isSaveLocked) Icons.Default.Lock else Icons.Default.Save,
+                                contentDescription = if (isSaveLocked) stringResource(R.string.cd_studio_pass_locked) else null,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))

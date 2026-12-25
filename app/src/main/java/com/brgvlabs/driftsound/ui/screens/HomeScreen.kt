@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.Tag
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
@@ -76,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.brgvlabs.driftsound.R
+import com.brgvlabs.driftsound.ads.StudioPassPolicy
 import com.brgvlabs.driftsound.data.repository.SleepAudioQualityFilter
 import com.brgvlabs.driftsound.ui.components.ActiveMixerBar
 import com.brgvlabs.driftsound.ui.components.AmbientVisualizerCanvas
@@ -97,6 +99,7 @@ fun HomeScreen(
     onOpenVisuals: () -> Unit,
     onOpenNightDisplay: () -> Unit,
     onOpenStats: () -> Unit = {},
+    onRequestStudioPass: ((onUnlocked: () -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val categories = viewModel.allCategories
@@ -105,11 +108,14 @@ fun HomeScreen(
     val selectedTags by viewModel.selectedTags.collectAsStateWithLifecycle()
     val filteredSounds by viewModel.filteredSounds.collectAsStateWithLifecycle()
     val activeMix by viewModel.activeMix.collectAsStateWithLifecycle()
+    val customMixes by viewModel.customMixes.collectAsStateWithLifecycle()
     val synthState by viewModel.synthState.collectAsStateWithLifecycle()
     val loadingIds by viewModel.loadingSoundIds.collectAsStateWithLifecycle()
     val isDiscoveringOnline by viewModel.isDiscoveringOnline.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBannerMessage.collectAsStateWithLifecycle()
     val timerSecondsLeft by viewModel.timerRemainingSeconds.collectAsStateWithLifecycle()
+    val isStudioPassActive by viewModel.isStudioPassActive.collectAsStateWithLifecycle()
+    val studioPassRemainingMillis by viewModel.studioPassRemainingMillis.collectAsStateWithLifecycle()
     val keyboardController = LocalSoftwareKeyboardController.current
 
     var showTimerDialog by remember { mutableStateOf(false) }
@@ -141,7 +147,10 @@ fun HomeScreen(
                 onOpenTimerDialog = { showTimerDialog = true },
                 onSaveMixClicked = { name -> viewModel.saveCurrentMix(name) },
                 isSynthPlaying = synthState.isPlaying,
-                synthLabel = stringResource(R.string.label_synth_named, synthState.noiseColor.label)
+                synthLabel = stringResource(R.string.label_synth_named, synthState.noiseColor.label),
+                isStudioPassActive = isStudioPassActive,
+                savedMixCount = customMixes.size,
+                onRequestStudioPass = onRequestStudioPass
             )
         }
     ) { innerPadding ->
@@ -332,7 +341,76 @@ fun HomeScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        if (onRequestStudioPass != null) {
+                            Surface(
+                                onClick = { onRequestStudioPass {} },
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isStudioPassActive) {
+                                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("home_studio_pass_pill")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.WorkspacePremium,
+                                            contentDescription = null,
+                                            tint = if (isStudioPassActive) {
+                                                MaterialTheme.colorScheme.tertiary
+                                            } else {
+                                                MaterialTheme.colorScheme.primary
+                                            },
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = if (isStudioPassActive) {
+                                                stringResource(
+                                                    R.string.studio_pass_home_pill_active,
+                                                    StudioPassPolicy.formatRemainingCompact(studioPassRemainingMillis)
+                                                )
+                                            } else {
+                                                stringResource(R.string.studio_pass_home_pill_locked)
+                                            },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(
+                                            if (isStudioPassActive) R.string.action_view else R.string.studio_pass_watch_ad_cta
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isStudioPassActive) {
+                                            MaterialTheme.colorScheme.tertiary
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        }
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
 
                         // Search Bar + Wikimedia Global Discover Action
                         Row(
@@ -660,7 +738,9 @@ fun HomeScreen(
             onCancelTimer = { viewModel.cancelSleepTimer() },
             onDismiss = { showTimerDialog = false },
             showSleepModeOption = true,
-            onEnterSleepMode = { viewModel.setSleepModeActive(true) }
+            onEnterSleepMode = { viewModel.setSleepModeActive(true) },
+            isStudioPassActive = isStudioPassActive,
+            onRequestStudioPass = onRequestStudioPass
         )
     }
 }

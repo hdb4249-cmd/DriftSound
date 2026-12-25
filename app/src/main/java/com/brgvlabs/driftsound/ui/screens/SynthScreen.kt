@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Timer
@@ -78,6 +79,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.brgvlabs.driftsound.R
+import com.brgvlabs.driftsound.ads.StudioPassPolicy
 import com.brgvlabs.driftsound.data.model.SynthPreset
 import com.brgvlabs.driftsound.dsp.DspNoiseProcessor
 import com.brgvlabs.driftsound.dsp.SynthNoiseColor
@@ -101,11 +103,13 @@ private data class BuiltInSleepProfile(
 @Composable
 fun SynthScreen(
     viewModel: SoundViewModel,
+    onRequestStudioPass: ((onUnlocked: () -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val synthState by viewModel.synthState.collectAsStateWithLifecycle()
     val savedPresets by viewModel.synthPresets.collectAsStateWithLifecycle()
     val timerSecondsLeft by viewModel.timerRemainingSeconds.collectAsStateWithLifecycle()
+    val isStudioPassActive by viewModel.isStudioPassActive.collectAsStateWithLifecycle()
 
     var showSaveDialog by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
@@ -479,14 +483,21 @@ fun SynthScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End
                         ) {
+                            val isSaveLocked = !StudioPassPolicy.canSaveAdditionalSlot(savedPresets.size, isStudioPassActive)
                             Button(
-                                onClick = { showSaveDialog = true },
+                                onClick = {
+                                    if (isSaveLocked && onRequestStudioPass != null) {
+                                        onRequestStudioPass { showSaveDialog = true }
+                                    } else {
+                                        showSaveDialog = true
+                                    }
+                                },
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.testTag("save_synth_preset_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.BookmarkAdd,
-                                    contentDescription = null,
+                                    imageVector = if (isSaveLocked) Icons.Default.Lock else Icons.Default.BookmarkAdd,
+                                    contentDescription = if (isSaveLocked) stringResource(R.string.cd_studio_pass_locked) else null,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -622,7 +633,9 @@ fun SynthScreen(
             onCancelTimer = { viewModel.cancelSleepTimer() },
             onDismiss = { showTimerDialog = false },
             showSleepModeOption = true,
-            onEnterSleepMode = { viewModel.setSleepModeActive(true) }
+            onEnterSleepMode = { viewModel.setSleepModeActive(true) },
+            isStudioPassActive = isStudioPassActive,
+            onRequestStudioPass = onRequestStudioPass
         )
     }
 }

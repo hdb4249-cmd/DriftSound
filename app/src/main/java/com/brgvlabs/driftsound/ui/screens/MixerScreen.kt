@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Stop
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.brgvlabs.driftsound.R
+import com.brgvlabs.driftsound.ads.StudioPassPolicy
 import com.brgvlabs.driftsound.data.model.CustomMix
 import com.brgvlabs.driftsound.data.repository.SoundRepositoryImpl
 import com.brgvlabs.driftsound.ui.components.EyeCareDialogCard
@@ -64,11 +66,13 @@ import com.brgvlabs.driftsound.ui.viewmodel.SoundViewModel
 fun MixerScreen(
     viewModel: SoundViewModel,
     onOpenStats: () -> Unit = {},
+    onRequestStudioPass: ((onUnlocked: () -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val activeMix by viewModel.activeMix.collectAsStateWithLifecycle()
     val synthState by viewModel.synthState.collectAsStateWithLifecycle()
     val customMixes by viewModel.customMixes.collectAsStateWithLifecycle()
+    val isStudioPassActive by viewModel.isStudioPassActive.collectAsStateWithLifecycle()
     var showSaveDialog by remember { mutableStateOf(false) }
 
     val totalActiveCount = activeMix.size + if (synthState.isPlaying) 1 else 0
@@ -363,14 +367,21 @@ fun MixerScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.End
                                 ) {
+                                    val isSaveLocked = !StudioPassPolicy.canSaveAdditionalSlot(customMixes.size, isStudioPassActive)
                                     Button(
-                                        onClick = { showSaveDialog = true },
+                                        onClick = {
+                                            if (isSaveLocked && onRequestStudioPass != null) {
+                                                onRequestStudioPass { showSaveDialog = true }
+                                            } else {
+                                                showSaveDialog = true
+                                            }
+                                        },
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.testTag("mixer_save_preset_button")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.Save,
-                                            contentDescription = null,
+                                            imageVector = if (isSaveLocked) Icons.Default.Lock else Icons.Default.Save,
+                                            contentDescription = if (isSaveLocked) stringResource(R.string.cd_studio_pass_locked) else null,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))

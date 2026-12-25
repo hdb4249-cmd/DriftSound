@@ -1,8 +1,10 @@
 package com.brgvlabs.driftsound
 
+import com.brgvlabs.driftsound.ads.StudioPassPolicy
 import com.brgvlabs.driftsound.data.model.SoundEntity
 import com.brgvlabs.driftsound.data.model.UsageSession
 import com.brgvlabs.driftsound.data.network.AudioNetworkClient
+import com.brgvlabs.driftsound.data.preferences.SleepGradientTheme
 import com.brgvlabs.driftsound.data.network.WikimediaQueryResponse
 import com.brgvlabs.driftsound.data.repository.SleepAudioQualityFilter
 import com.brgvlabs.driftsound.data.repository.SoundRepositoryImpl
@@ -789,5 +791,63 @@ class ExampleUnitTest {
         assertTrue(idB.startsWith("ia_") && idB.length == 19)
         assertTrue("Expected distinct Archive IDs for shared 24-char prefix", idA != idB)
         assertEquals(idA, SoundRepositoryImpl.buildArchiveSoundId("ambient_sleep_piano_vol_01_part_a", "track01.mp3"))
+    }
+
+    @Test
+    fun `studio pass clamps backward clock manipulation and handles expiration cleanly`() {
+        val now = 1_800_000_000_000L
+        val oneHour = 60L * 60L * 1000L
+        val oneDay = StudioPassPolicy.STUDIO_PASS_DURATION_MILLIS
+
+        val granted = StudioPassPolicy.computeGrantedPassUntil(now)
+        assertEquals(now + oneDay, granted)
+        assertTrue(StudioPassPolicy.isStudioPassActive(granted, now))
+        assertEquals(oneDay, StudioPassPolicy.remainingStudioPassMillis(granted, now))
+        assertEquals("24h", StudioPassPolicy.formatRemainingCompact(oneDay))
+        assertEquals("45m", StudioPassPolicy.formatRemainingCompact(45L * 60L * 1000L))
+        assertEquals("1m", StudioPassPolicy.formatRemainingCompact(10_000L))
+        assertEquals("0m", StudioPassPolicy.formatRemainingCompact(0L))
+
+        // Stored timestamp far in the future (e.g., clock rolled back 10 days) is clamped to now + 24h
+        val rolledBackStored = now + 10L * oneDay
+        assertEquals(now + oneDay, StudioPassPolicy.clampStudioPassUntil(rolledBackStored, now))
+        assertEquals(oneDay, StudioPassPolicy.remainingStudioPassMillis(rolledBackStored, now))
+
+        // Expired pass returns 0L and inactive
+        val expired = now - oneHour
+        assertEquals(0L, StudioPassPolicy.clampStudioPassUntil(expired, now))
+        assertEquals(0L, StudioPassPolicy.remainingStudioPassMillis(expired, now))
+        assertFalse(StudioPassPolicy.isStudioPassActive(expired, now))
+        assertFalse(StudioPassPolicy.isStudioPassActive(now, now))
+    }
+
+    @Test
+    fun `studio pass soft gates keep core features free and unlock extras when active`() {
+        // Timers: 15/30/45/60 free; 90/120/480 gated
+        listOf(15, 30, 45, 60).forEach { min ->
+            assertFalse("Timer $min should be free", StudioPassPolicy.isSleepTimerLocked(min, isPassActive = false))
+            assertFalse("Timer $min should be unlocked with pass", StudioPassPolicy.isSleepTimerLocked(min, isPassActive = true))
+        }
+        listOf(90, 120, 480).forEach { min ->
+            assertTrue("Timer $min should be locked without pass", StudioPassPolicy.isSleepTimerLocked(min, isPassActive = false))
+            assertFalse("Timer $min should be unlocked with pass", StudioPassPolicy.isSleepTimerLocked(min, isPassActive = true))
+        }
+
+        // Saved slots: first slot free, >=1 gated without pass
+        assertTrue(StudioPassPolicy.canSaveAdditionalSlot(existingCount = 0, isPassActive = false))
+        assertFalse(StudioPassPolicy.canSaveAdditionalSlot(existingCount = 1, isPassActive = false))
+        assertFalse(StudioPassPolicy.canSaveAdditionalSlot(existingCount = 5, isPassActive = false))
+        assertTrue(StudioPassPolicy.canSaveAdditionalSlot(existingCount = 5, isPassActive = true))
+
+        // Visual extras: Midnight Aurora free; other aurora themes and photo backdrops gated
+        assertFalse(StudioPassPolicy.isThemeLocked(SleepGradientTheme.MIDNIGHT_AURORA, isPassActive = false))
+        assertTrue(StudioPassPolicy.isThemeLocked(SleepGradientTheme.DEEP_ABYSS, isPassActive = false))
+        assertTrue(StudioPassPolicy.isThemeLocked(SleepGradientTheme.WARM_EMBER, isPassActive = false))
+        assertTrue(StudioPassPolicy.isThemeLocked(SleepGradientTheme.LUNAR_INDIGO, isPassActive = false))
+        SleepGradientTheme.entries.forEach { theme ->
+            assertFalse(StudioPassPolicy.isThemeLocked(theme, isPassActive = true))
+        }
+        assertTrue(StudioPassPolicy.isPhotoBackdropLocked(isPassActive = false))
+        assertFalse(StudioPassPolicy.isPhotoBackdropLocked(isPassActive = true))
     }
 }

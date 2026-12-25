@@ -2,7 +2,9 @@ package com.brgvlabs.driftsound
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -14,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +37,8 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -42,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +67,12 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.brgvlabs.driftsound.ads.AdBannerBar
+import com.brgvlabs.driftsound.ads.ConsentAndAdsManager
+import com.brgvlabs.driftsound.ads.RewardedAdManager
+import com.brgvlabs.driftsound.ads.StudioPassDialog
+import com.brgvlabs.driftsound.ads.StudioPassPolicy
+import com.brgvlabs.driftsound.data.preferences.SleepGradientTheme
 import com.brgvlabs.driftsound.ui.components.AnimatedSleepGradientBackground
 import com.brgvlabs.driftsound.ui.components.BedsideSleepModeOverlay
 import com.brgvlabs.driftsound.ui.components.LocalSleepAppearance
@@ -76,10 +88,13 @@ import com.brgvlabs.driftsound.ui.screens.SynthScreen
 import com.brgvlabs.driftsound.ui.screens.VisualsScreen
 import com.brgvlabs.driftsound.ui.theme.DriftSoundTheme
 import com.brgvlabs.driftsound.ui.viewmodel.SoundViewModel
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private val soundViewModel: SoundViewModel by viewModels()
+    private lateinit var consentAndAdsManager: ConsentAndAdsManager
+    private lateinit var rewardedAdManager: RewardedAdManager
 
     private val requestNotificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
@@ -93,6 +108,10 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
 
+        consentAndAdsManager = ConsentAndAdsManager(applicationContext)
+        rewardedAdManager = RewardedAdManager(applicationContext)
+        consentAndAdsManager.gatherConsentAndInitAds(this)
+
         setContent {
             val appearance by soundViewModel.appearanceSettings.collectAsStateWithLifecycle()
             DriftSoundTheme(
@@ -100,10 +119,22 @@ class MainActivity : ComponentActivity() {
             ) {
                 DriftSoundApp(
                     viewModel = soundViewModel,
+                    consentAndAdsManager = consentAndAdsManager,
+                    rewardedAdManager = rewardedAdManager,
                     onRequestNotificationPermission = ::checkAndRequestNotificationPermission
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        soundViewModel.refreshStudioPassState()
+    }
+
+    override fun onDestroy() {
+        rewardedAdManager.release()
+        super.onDestroy()
     }
 
     private fun checkAndRequestNotificationPermission() {
@@ -136,6 +167,8 @@ sealed class NavRoute(
 @Composable
 fun DriftSoundApp(
     viewModel: SoundViewModel,
+    consentAndAdsManager: ConsentAndAdsManager,
+    rewardedAdManager: RewardedAdManager,
     onRequestNotificationPermission: () -> Unit = {}
 ) {
     val navController = rememberNavController()
@@ -152,12 +185,52 @@ fun DriftSoundApp(
     val breathingGuideEnabled by viewModel.breathingGuideEnabled.collectAsStateWithLifecycle()
     val synthState by viewModel.synthState.collectAsStateWithLifecycle()
     val timerSecondsLeft by viewModel.timerRemainingSeconds.collectAsStateWithLifecycle()
+    val isStudioPassActive by viewModel.isStudioPassActive.collectAsStateWithLifecycle()
+    val studioPassRemainingMillis by viewModel.studioPassRemainingMillis.collectAsStateWithLifecycle()
+
+    val canRequestAds by consentAndAdsManager.canRequestAds.collectAsStateWithLifecycle()
+    val isPrivacyOptionsRequired by consentAndAdsManager.isPrivacyOptionsRequired.collectAsStateWithLifecycle()
+    val isRewardedAdReady by rewardedAdManager.isAdReady.collectAsStateWithLifecycle()
+    val isRewardedAdLoading by rewardedAdManager.isLoadingAd.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
 
     var showNightDisplayDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showStudioPassDialog by remember { mutableStateOf(false) }
+    var studioPassUnavailableMessage by remember { mutableStateOf<String?>(null) }
+    var pendingUnlockedAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    val context = LocalContext.current
+    val adsDisabledMsg = stringResource(R.string.studio_pass_ads_disabled_message)
+    val unavailableAdMsg = stringResource(R.string.studio_pass_unavailable_message)
+    val earnedSnackbarMsg = stringResource(R.string.studio_pass_earned_snackbar)
+    val privacyPolicyMissingMsg = stringResource(R.string.settings_privacy_policy_missing)
+    val privacyOptionsErrorMsg = stringResource(R.string.settings_privacy_error)
+
+    LaunchedEffect(canRequestAds) {
+        rewardedAdManager.updateCanRequestAds(canRequestAds)
+    }
+
+    val requestStudioPass: (() -> Unit) -> Unit = { onUnlocked ->
+        studioPassUnavailableMessage = if (BuildConfig.ADMOB_REWARDED_ID.isBlank()) adsDisabledMsg else null
+        pendingUnlockedAction = onUnlocked
+        showStudioPassDialog = true
+        if (canRequestAds && !isRewardedAdReady && !isStudioPassActive) {
+            rewardedAdManager.preloadAdIfNeeded()
+        }
+    }
+
+    val handleGradientThemeSelected: (SleepGradientTheme) -> Unit = { theme ->
+        if (StudioPassPolicy.isThemeLocked(theme, isStudioPassActive)) {
+            requestStudioPass { viewModel.setSleepGradientTheme(theme) }
+        } else {
+            viewModel.setSleepGradientTheme(theme)
+        }
+    }
 
     // Sync Activity hardware window brightness when dimmed below 100%
-    val context = LocalContext.current
     LaunchedEffect(appearance.nightBrightness) {
         val window = (context as? Activity)?.window ?: return@LaunchedEffect
         val params = window.attributes
@@ -227,17 +300,27 @@ fun DriftSoundApp(
             modifier = Modifier.fillMaxSize()
         )
 
+        val showBannerOnRoute = currentRoute == NavRoute.Home.route ||
+            currentRoute == NavRoute.Mixer.route ||
+            currentRoute == NavRoute.Stats.route
+
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .testTag("bottom_navigation_bar")
-                        .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                ) {
+                Column {
+                    AdBannerBar(
+                        canRequestAds = canRequestAds,
+                        visible = showBannerOnRoute && !isStudioPassActive && !isSleepModeActive
+                    )
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .testTag("bottom_navigation_bar")
+                            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    ) {
                     navItems.forEach { navRoute ->
                         val isSelected = currentRoute == navRoute.route
                         val navTitle = stringResource(navRoute.titleRes)
@@ -268,6 +351,7 @@ fun DriftSoundApp(
                             modifier = Modifier.testTag("nav_item_${navRoute.route}")
                         )
                     }
+                    }
                 }
             }
         ) { innerPadding ->
@@ -281,29 +365,70 @@ fun DriftSoundApp(
                         viewModel = viewModel,
                         onOpenVisuals = { navigateToTab(NavRoute.Visuals.route) },
                         onOpenNightDisplay = { showNightDisplayDialog = true },
-                        onOpenStats = openStats
+                        onOpenStats = openStats,
+                        onRequestStudioPass = requestStudioPass
                     )
                 }
 
                 composable(NavRoute.Synth.route) {
-                    SynthScreen(viewModel = viewModel)
+                    SynthScreen(
+                        viewModel = viewModel,
+                        onRequestStudioPass = requestStudioPass
+                    )
                 }
 
                 composable(NavRoute.Visuals.route) {
-                    VisualsScreen(viewModel = viewModel)
+                    VisualsScreen(
+                        viewModel = viewModel,
+                        onRequestStudioPass = requestStudioPass
+                    )
                 }
 
                 composable(NavRoute.Mixer.route) {
                     MixerScreen(
                         viewModel = viewModel,
-                        onOpenStats = openStats
+                        onOpenStats = openStats,
+                        onRequestStudioPass = requestStudioPass
                     )
                 }
 
                 composable(NavRoute.Settings.route) {
                     SettingsScreen(
                         viewModel = viewModel,
-                        onOpenStats = openStats
+                        onOpenStats = openStats,
+                        isPrivacyOptionsRequired = isPrivacyOptionsRequired,
+                        onOpenPrivacyOptions = {
+                            val activity = context as? Activity ?: return@SettingsScreen
+                            consentAndAdsManager.showPrivacyOptionsForm(activity) { err ->
+                                if (!err.isNullOrBlank()) {
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(privacyOptionsErrorMsg)
+                                    }
+                                }
+                            }
+                        },
+                        onOpenPrivacyPolicy = {
+                            val url = BuildConfig.PRIVACY_POLICY_URL.trim()
+                            val uri = runCatching { Uri.parse(url) }.getOrNull()
+                            val isValidHttp = uri != null &&
+                                (uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true)) &&
+                                !uri.host.isNullOrBlank()
+                            if (isValidHttp) {
+                                val opened = runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                }.isSuccess
+                                if (!opened) {
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(privacyPolicyMissingMsg)
+                                    }
+                                }
+                            } else {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(privacyPolicyMissingMsg)
+                                }
+                            }
+                        },
+                        onRequestStudioPass = requestStudioPass
                     )
                 }
 
@@ -334,10 +459,11 @@ fun DriftSoundApp(
             onToggleBreathingGuide = { viewModel.toggleBreathingGuide() },
             onBrightnessChange = { viewModel.setNightBrightness(it) },
             onWarmEyeCareChange = { viewModel.setWarmEyeCareTint(it) },
-            onGradientThemeSelected = { viewModel.setSleepGradientTheme(it) },
+            onGradientThemeSelected = handleGradientThemeSelected,
             onOpenTimerDialog = { showSleepTimerDialog = true },
             onStopAll = { viewModel.stopAllPlayback() },
-            onExitSleepMode = { viewModel.setSleepModeActive(false) }
+            onExitSleepMode = { viewModel.setSleepModeActive(false) },
+            isStudioPassActive = isStudioPassActive
         )
 
         // Global non-blocking Warm Eye-Care Blue-Light Filter Overlay
@@ -368,9 +494,10 @@ fun DriftSoundApp(
             onAnimatedGradientToggle = { viewModel.setAnimatedGradientEnabled(it) },
             onBrightnessChange = { viewModel.setNightBrightness(it) },
             onWarmEyeCareChange = { viewModel.setWarmEyeCareTint(it) },
-            onGradientThemeSelected = { viewModel.setSleepGradientTheme(it) },
+            onGradientThemeSelected = handleGradientThemeSelected,
             onEnterSleepMode = { viewModel.setSleepModeActive(true) },
-            onDismiss = { showNightDisplayDialog = false }
+            onDismiss = { showNightDisplayDialog = false },
+            isStudioPassActive = isStudioPassActive
         )
     }
 
@@ -379,7 +506,53 @@ fun DriftSoundApp(
             currentRemainingSeconds = timerSecondsLeft,
             onSetTimer = { mins -> viewModel.setSleepTimer(mins) },
             onCancelTimer = { viewModel.cancelSleepTimer() },
-            onDismiss = { showSleepTimerDialog = false }
+            onDismiss = { showSleepTimerDialog = false },
+            isStudioPassActive = isStudioPassActive,
+            onRequestStudioPass = requestStudioPass
+        )
+    }
+
+    if (showStudioPassDialog) {
+        StudioPassDialog(
+            isStudioPassActive = isStudioPassActive,
+            remainingMillis = studioPassRemainingMillis,
+            isAdReady = isRewardedAdReady,
+            isLoadingAd = isRewardedAdLoading,
+            unavailableMessage = studioPassUnavailableMessage,
+            onWatchAd = {
+                val activity = context as? Activity
+                if (BuildConfig.ADMOB_REWARDED_ID.isBlank() || activity == null) {
+                    studioPassUnavailableMessage = adsDisabledMsg
+                    return@StudioPassDialog
+                }
+                if (!canRequestAds || !isRewardedAdReady) {
+                    rewardedAdManager.preloadAdIfNeeded()
+                    studioPassUnavailableMessage = unavailableAdMsg
+                    return@StudioPassDialog
+                }
+                studioPassUnavailableMessage = null
+                val actionToRun = pendingUnlockedAction
+                pendingUnlockedAction = null
+                rewardedAdManager.showRewardedAd(
+                    activity = activity,
+                    onRewardEarned = {
+                        viewModel.grantStudioPass24Hours()
+                        showStudioPassDialog = false
+                        actionToRun?.invoke()
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(earnedSnackbarMsg)
+                        }
+                    },
+                    onUnavailable = {
+                        studioPassUnavailableMessage = unavailableAdMsg
+                    }
+                )
+            },
+            onDismiss = {
+                showStudioPassDialog = false
+                studioPassUnavailableMessage = null
+                pendingUnlockedAction = null
+            }
         )
     }
     }

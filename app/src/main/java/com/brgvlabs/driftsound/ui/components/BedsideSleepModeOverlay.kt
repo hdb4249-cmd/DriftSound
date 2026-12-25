@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BrightnessLow
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
@@ -83,6 +84,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.brgvlabs.driftsound.R
+import com.brgvlabs.driftsound.ads.StudioPassPolicy
 import com.brgvlabs.driftsound.data.preferences.MAX_WARM_EYE_CARE_TINT
 import com.brgvlabs.driftsound.data.preferences.SleepAppearanceSettings
 import com.brgvlabs.driftsound.data.preferences.SleepGradientTheme
@@ -119,7 +121,8 @@ fun BedsideSleepModeOverlay(
     onGradientThemeSelected: (SleepGradientTheme) -> Unit,
     onOpenTimerDialog: () -> Unit,
     onStopAll: () -> Unit,
-    onExitSleepMode: () -> Unit
+    onExitSleepMode: () -> Unit,
+    isStudioPassActive: Boolean = false
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -557,10 +560,21 @@ fun BedsideSleepModeOverlay(
                                         ) {
                                             SleepGradientTheme.entries.forEach { theme ->
                                                 val selected = theme == appearance.gradientTheme
+                                                val isLocked = StudioPassPolicy.isThemeLocked(theme, isStudioPassActive)
                                                 FilterChip(
                                                     selected = selected,
                                                     onClick = { onGradientThemeSelected(theme) },
                                                     label = { Text(theme.label, fontSize = 11.sp) },
+                                                    trailingIcon = if (isLocked) {
+                                                        {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Lock,
+                                                                contentDescription = stringResource(R.string.cd_studio_pass_locked),
+                                                                tint = MaterialTheme.colorScheme.tertiary,
+                                                                modifier = Modifier.size(13.dp)
+                                                            )
+                                                        }
+                                                    } else null,
                                                     colors = FilterChipDefaults.filterChipColors(
                                                         selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
                                                         selectedLabelColor = MaterialTheme.colorScheme.primary
