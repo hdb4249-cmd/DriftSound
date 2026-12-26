@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Coordinates Google UMP privacy consent and lazy Mobile Ads SDK initialization.
  * Never requests ads before consent permits it and safely no-ops when ADMOB_APP_ID is blank.
  */
-class ConsentAndAdsManager(context: Context) {
+class ConsentAndAdsManager private constructor(context: Context) {
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -37,6 +37,8 @@ class ConsentAndAdsManager(context: Context) {
     }
     private val isMobileAdsInitializeCalled = AtomicBoolean(false)
     private val isMobileAdsInitialized = AtomicBoolean(false)
+    private val isConsentUpdateInFlight = AtomicBoolean(false)
+    private val hasCompletedConsentCheck = AtomicBoolean(false)
     private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _canRequestAds = MutableStateFlow(false)
@@ -55,6 +57,21 @@ class ConsentAndAdsManager(context: Context) {
         }
 
         val info = consentInformation ?: return
+
+        // Always sync cached consent state so returning activities reflect current status immediately.
+        try {
+            updatePrivacyOptionsRequirement()
+            if (info.canRequestAds()) {
+                initializeMobileAdsIfNeeded()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read cached consent state", e)
+        }
+
+        if (hasCompletedConsentCheck.get() || !isConsentUpdateInFlight.compareAndSet(false, true)) {
+            return
+        }
+
         val params = ConsentRequestParameters.Builder().build()
 
         try {
@@ -64,10 +81,15 @@ class ConsentAndAdsManager(context: Context) {
                 {
                     runOnMain {
                         updatePrivacyOptionsRequirement()
-                        if (activity.isFinishing || activity.isDestroyed) return@runOnMain
+                        if (activity.isFinishing || activity.isDestroyed) {
+                            isConsentUpdateInFlight.set(false)
+                            return@runOnMain
+                        }
                         try {
                             UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { formError ->
                                 runOnMain {
+                                    isConsentUpdateInFlight.set(false)
+                                    hasCompletedConsentCheck.set(formError == null)
                                     if (formError != null) {
                                         Log.w(TAG, "Consent form notice: ${formError.message}")
                                     }
@@ -78,12 +100,14 @@ class ConsentAndAdsManager(context: Context) {
                                 }
                             }
                         } catch (e: Exception) {
+                            isConsentUpdateInFlight.set(false)
                             Log.w(TAG, "Could not show consent form", e)
                         }
                     }
                 },
                 { requestError ->
                     runOnMain {
+                        isConsentUpdateInFlight.set(false)
                         Log.w(TAG, "Consent info update failed: ${requestError.message}")
                         updatePrivacyOptionsRequirement()
                         if (info.canRequestAds()) {
@@ -93,17 +117,8 @@ class ConsentAndAdsManager(context: Context) {
                 }
             )
         } catch (e: Exception) {
+            isConsentUpdateInFlight.set(false)
             Log.w(TAG, "Consent info update threw unexpectedly", e)
-        }
-
-        // Allow cached consent from a prior session to initialize immediately while update runs.
-        try {
-            updatePrivacyOptionsRequirement()
-            if (info.canRequestAds()) {
-                initializeMobileAdsIfNeeded()
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not read cached consent state", e)
         }
     }
 
@@ -182,7 +197,18 @@ class ConsentAndAdsManager(context: Context) {
         }
     }
 
-    private companion object {
-        const val TAG = "ConsentAndAdsManager"
+    companion object {
+        private const val TAG = "ConsentAndAdsManager"
+
+        @Volatile
+        private var instance: ConsentAndAdsManager? = null
+
+        fun getInstance(context: Context): ConsentAndAdsManager {
+            return instance ?: synchronized(this) {
+                instance ?: ConsentAndAdsManager(context.applicationContext).also {
+                    instance = it
+                }
+            }
+        }
     }
 }

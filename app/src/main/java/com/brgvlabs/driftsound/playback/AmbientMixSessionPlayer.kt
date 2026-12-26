@@ -18,7 +18,8 @@ import com.google.common.util.concurrent.ListenableFuture
 class AmbientMixSessionPlayer(
     looper: Looper,
     private val defaultTitle: String,
-    private val onStopRequested: () -> Unit
+    private val onStopRequested: () -> Unit,
+    private val onResumeRequested: () -> Unit = {}
 ) : SimpleBasePlayer(looper) {
 
     private var activeCount: Int = 0
@@ -110,6 +111,8 @@ class AmbientMixSessionPlayer(
         if (!playWhenReady) {
             onStopRequested()
             clearMixState()
+        } else if (activeCount > 0 && !isMixPlaying) {
+            onResumeRequested()
         }
         return Futures.immediateVoidFuture()
     }

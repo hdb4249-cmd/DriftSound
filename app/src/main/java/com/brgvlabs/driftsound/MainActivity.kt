@@ -19,7 +19,9 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -110,7 +112,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
 
-        consentAndAdsManager = ConsentAndAdsManager(applicationContext)
+        consentAndAdsManager = ConsentAndAdsManager.getInstance(applicationContext)
         rewardedAdManager = RewardedAdManager(applicationContext)
         consentAndAdsManager.gatherConsentAndInitAds(this)
 
@@ -213,6 +215,12 @@ fun DriftSoundApp(
 
     LaunchedEffect(canRequestAds) {
         rewardedAdManager.updateCanRequestAds(canRequestAds)
+    }
+
+    LaunchedEffect(isRewardedAdReady) {
+        if (isRewardedAdReady && studioPassUnavailableMessage == unavailableAdMsg) {
+            studioPassUnavailableMessage = null
+        }
     }
 
     val requestStudioPass: (() -> Unit) -> Unit = { onUnlocked ->
@@ -368,7 +376,10 @@ fun DriftSoundApp(
             NavHost(
                 navController = navController,
                 startDestination = NavRoute.Home.route,
-                modifier = Modifier.padding(innerPadding)
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
+                    .imePadding()
             ) {
                 composable(NavRoute.Home.route) {
                     HomeScreen(

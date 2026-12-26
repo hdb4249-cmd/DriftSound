@@ -40,25 +40,53 @@ android {
   }
 
   buildTypes {
-    release {
-      val releaseAdmobAppId = (providers.gradleProperty("ADMOB_APP_ID").orNull
-        ?: System.getenv("ADMOB_APP_ID")
-        ?: "").replace("\"", "")
-      val releaseBannerId = (providers.gradleProperty("ADMOB_BANNER_ID").orNull
-        ?: System.getenv("ADMOB_BANNER_ID")
-        ?: "").replace("\"", "")
-      val releaseRewardedId = (providers.gradleProperty("ADMOB_REWARDED_ID").orNull
-        ?: System.getenv("ADMOB_REWARDED_ID")
-        ?: "").replace("\"", "")
-      val releasePrivacyUrl = (providers.gradleProperty("PRIVACY_POLICY_URL").orNull
-        ?: System.getenv("PRIVACY_POLICY_URL")
-        ?: "").replace("\"", "")
+    fun escapeBuildConfigString(raw: String): String =
+      raw.replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "")
+        .replace("\r", "")
 
-      manifestPlaceholders["admobAppId"] = releaseAdmobAppId
-      buildConfigField("String", "ADMOB_APP_ID", "\"$releaseAdmobAppId\"")
-      buildConfigField("String", "ADMOB_BANNER_ID", "\"$releaseBannerId\"")
-      buildConfigField("String", "ADMOB_REWARDED_ID", "\"$releaseRewardedId\"")
-      buildConfigField("String", "PRIVACY_POLICY_URL", "\"$releasePrivacyUrl\"")
+    fun readConfigValue(name: String): String =
+      (providers.gradleProperty(name).orNull
+        ?: providers.environmentVariable(name).orNull
+        ?: "").trim()
+
+    release {
+      val releaseAdmobAppId = readConfigValue("ADMOB_APP_ID")
+      val releaseBannerId = readConfigValue("ADMOB_BANNER_ID")
+      val releaseRewardedId = readConfigValue("ADMOB_REWARDED_ID")
+      val releasePrivacyUrl = readConfigValue("PRIVACY_POLICY_URL")
+
+      val missingReleaseKeys = listOf(
+        "ADMOB_APP_ID" to releaseAdmobAppId,
+        "ADMOB_BANNER_ID" to releaseBannerId,
+        "ADMOB_REWARDED_ID" to releaseRewardedId,
+        "PRIVACY_POLICY_URL" to releasePrivacyUrl
+      ).filter { it.second.isBlank() }.map { it.first }
+
+      val isReleaseBuildRequested = gradle.startParameter.taskNames.any { task ->
+        task.contains("release", ignoreCase = true) ||
+          task.equals("build", ignoreCase = true) ||
+          task.endsWith(":build", ignoreCase = true) ||
+          task.equals("assemble", ignoreCase = true) ||
+          task.endsWith(":assemble", ignoreCase = true)
+      }
+      if (isReleaseBuildRequested && missingReleaseKeys.isNotEmpty()) {
+        logger.warn(
+          "Release build is missing Gradle/env config values: ${missingReleaseKeys.joinToString(", ")}. " +
+            "Ads and/or Privacy Policy links will be disabled in this build."
+        )
+      }
+
+      val sanitizedAppIdPlaceholder = releaseAdmobAppId
+        .replace("\"", "")
+        .replace("\n", "")
+        .replace("\r", "")
+      manifestPlaceholders["admobAppId"] = sanitizedAppIdPlaceholder
+      buildConfigField("String", "ADMOB_APP_ID", "\"${escapeBuildConfigString(releaseAdmobAppId)}\"")
+      buildConfigField("String", "ADMOB_BANNER_ID", "\"${escapeBuildConfigString(releaseBannerId)}\"")
+      buildConfigField("String", "ADMOB_REWARDED_ID", "\"${escapeBuildConfigString(releaseRewardedId)}\"")
+      buildConfigField("String", "PRIVACY_POLICY_URL", "\"${escapeBuildConfigString(releasePrivacyUrl)}\"")
 
       isCrunchPngs = false
       isMinifyEnabled = true
@@ -67,15 +95,13 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
-      val debugPrivacyUrl = (providers.gradleProperty("PRIVACY_POLICY_URL").orNull
-        ?: System.getenv("PRIVACY_POLICY_URL")
-        ?: "").replace("\"", "")
+      val debugPrivacyUrl = readConfigValue("PRIVACY_POLICY_URL")
 
       manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
       buildConfigField("String", "ADMOB_APP_ID", "\"ca-app-pub-3940256099942544~3347511713\"")
       buildConfigField("String", "ADMOB_BANNER_ID", "\"ca-app-pub-3940256099942544/6300978111\"")
       buildConfigField("String", "ADMOB_REWARDED_ID", "\"ca-app-pub-3940256099942544/5224354917\"")
-      buildConfigField("String", "PRIVACY_POLICY_URL", "\"$debugPrivacyUrl\"")
+      buildConfigField("String", "PRIVACY_POLICY_URL", "\"${escapeBuildConfigString(debugPrivacyUrl)}\"")
 
       signingConfig = signingConfigs.getByName("debugConfig")
     }

@@ -73,6 +73,7 @@ class ExoPlayerMixer(
 
     private enum class FocusRequestOutcome {
         GRANTED,
+        ALREADY_GRANTED,
         DELAYED,
         FAILED
     }
@@ -154,6 +155,11 @@ class ExoPlayerMixer(
                 stopAll()
             }
         }
+        PlaybackControlBus.onResumeRequested = {
+            coroutineScope.launch(Dispatchers.Main) {
+                resumeFromTransientPause()
+            }
+        }
     }
 
     override fun setOnExternalStopAll(callback: (() -> Unit)?) {
@@ -225,7 +231,8 @@ class ExoPlayerMixer(
         var createdPlayer: ExoPlayer? = null
         try {
             val focusOutcome = prepareFocusForStart()
-            val shouldPlayImmediately = focusOutcome == FocusRequestOutcome.GRANTED
+            val shouldPlayImmediately = focusOutcome == FocusRequestOutcome.GRANTED ||
+                focusOutcome == FocusRequestOutcome.ALREADY_GRANTED
             val needsLoopSmoothing = sound.source != "generated"
             trackEnvelopeMultipliers[sound.id] = 0.05f
             val player = buildPlayer(isRemote = false).also { createdPlayer = it }.apply {
@@ -280,7 +287,8 @@ class ExoPlayerMixer(
         var createdPlayer: ExoPlayer? = null
         try {
             val focusOutcome = prepareFocusForStart()
-            val shouldPlayImmediately = focusOutcome == FocusRequestOutcome.GRANTED
+            val shouldPlayImmediately = focusOutcome == FocusRequestOutcome.GRANTED ||
+                focusOutcome == FocusRequestOutcome.ALREADY_GRANTED
             trackEnvelopeMultipliers[sound.id] = 0.05f
             val player = buildPlayer(isRemote = true).also { createdPlayer = it }.apply {
                 val mediaItem = MediaItem.fromUri(Uri.parse(streamUrl))
@@ -351,6 +359,15 @@ class ExoPlayerMixer(
         return outcome
     }
 
+    private fun resumeFromTransientPause() {
+        val hasActiveAudio = _activeMixState.value.isNotEmpty() || externalSynthActive
+        if (!hasActiveAudio || !pausedForTransientFocus) return
+        val outcome = prepareFocusForStart()
+        if (outcome == FocusRequestOutcome.GRANTED || outcome == FocusRequestOutcome.ALREADY_GRANTED) {
+            syncForegroundService()
+        }
+    }
+
     private fun applyFocusOutcome(outcome: FocusRequestOutcome) {
         when (outcome) {
             FocusRequestOutcome.GRANTED -> {
@@ -367,6 +384,7 @@ class ExoPlayerMixer(
                     syncEffectiveMasterMultiplier()
                 }
             }
+            FocusRequestOutcome.ALREADY_GRANTED -> Unit
             FocusRequestOutcome.DELAYED, FocusRequestOutcome.FAILED -> {
                 pausedForTransientFocus = true
                 focusDuckMultiplier = 0.0f
@@ -643,7 +661,7 @@ class ExoPlayerMixer(
     }
 
     private fun requestAudioFocusIfNeeded(): FocusRequestOutcome {
-        if (hasAudioFocus) return FocusRequestOutcome.GRANTED
+        if (hasAudioFocus) return FocusRequestOutcome.ALREADY_GRANTED
         if (hasDelayedFocusRequest) return FocusRequestOutcome.DELAYED
         val am = audioManager ?: return FocusRequestOutcome.GRANTED
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -702,6 +720,7 @@ class ExoPlayerMixer(
 
     override fun release() {
         PlaybackControlBus.onStopAllRequested = null
+        PlaybackControlBus.onResumeRequested = null
         stopAll()
     }
 }

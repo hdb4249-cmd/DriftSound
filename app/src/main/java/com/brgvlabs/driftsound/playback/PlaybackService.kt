@@ -27,6 +27,9 @@ import java.util.concurrent.atomic.AtomicLong
 object PlaybackControlBus {
     @Volatile
     var onStopAllRequested: (() -> Unit)? = null
+
+    @Volatile
+    var onResumeRequested: (() -> Unit)? = null
 }
 
 @OptIn(UnstableApi::class)
@@ -238,6 +241,9 @@ class PlaybackService : MediaSessionService() {
             defaultTitle = getString(R.string.app_name),
             onStopRequested = {
                 PlaybackControlBus.onStopAllRequested?.invoke()
+            },
+            onResumeRequested = {
+                PlaybackControlBus.onResumeRequested?.invoke()
             }
         )
         sessionPlayer = player

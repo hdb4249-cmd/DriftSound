@@ -314,11 +314,23 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch(Dispatchers.IO) {
-            repository.initializeCatalog()
+            try {
+                repository.initializeCatalog()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep app usable even if initial catalog seeding encounters a transient IO error
+            }
             // Defer remote suggestion warm-up until after first frames settle, and skip if already cached
-            if (!repository.hasRemoteSuggestions()) {
-                delay(2500L)
-                repository.fetchCuratedSuggestions()
+            try {
+                if (!repository.hasRemoteSuggestions()) {
+                    delay(2500L)
+                    repository.fetchCuratedSuggestions()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Remote suggestion warm-up is best-effort
             }
         }
     }
