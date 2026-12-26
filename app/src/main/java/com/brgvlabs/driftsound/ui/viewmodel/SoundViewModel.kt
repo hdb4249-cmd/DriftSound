@@ -84,6 +84,8 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedTags = MutableStateFlow<Set<String>>(emptySet())
     val selectedTags: StateFlow<Set<String>> = _selectedTags.asStateFlow()
 
+    private val loadingLock = Any()
+    private val loadingRefCounts = HashMap<String, Int>()
     private val _loadingSoundIds = MutableStateFlow<Set<String>>(emptySet())
     val loadingSoundIds: StateFlow<Set<String>> = _loadingSoundIds.asStateFlow()
 
@@ -460,27 +462,17 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         _searchQuery.value = query
         searchDebounceJob?.cancel()
         val trimmed = query.trim()
-        if (trimmed.isEmpty() && _selectedTags.value.isEmpty()) {
-            _searchAudioResults.value = emptyList()
-            _isDiscoveringOnline.value = false
-            _statusBannerMessage.value = null
-            return
-        }
-        if (trimmed.isEmpty()) {
-            _searchAudioResults.value = emptyList()
-            _isDiscoveringOnline.value = false
-            _statusBannerMessage.value = null
-            val tagQuery = SleepAudioQualityFilter.buildOnlineQueryForTags(_selectedTags.value)
-            searchDebounceJob = viewModelScope.launch {
-                delay(420L)
-                executeGlobalAudioSearch(tagQuery)
-            }
-            return
-        }
         if (trimmed.length < 2) {
             _searchAudioResults.value = emptyList()
             _isDiscoveringOnline.value = false
             _statusBannerMessage.value = null
+            if (_selectedTags.value.isNotEmpty()) {
+                val tagQuery = SleepAudioQualityFilter.buildOnlineQueryForTags(_selectedTags.value)
+                searchDebounceJob = viewModelScope.launch {
+                    delay(420L)
+                    executeGlobalAudioSearch(tagQuery)
+                }
+            }
             return
         }
         val queryWithTags = if (_selectedTags.value.isNotEmpty()) {
@@ -680,7 +672,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val job = viewModelScope.launch {
-            _loadingSoundIds.value = _loadingSoundIds.value + sound.id
+            beginLoading(listOf(sound.id))
             try {
                 repository.saveSound(sound)
                 startConfiguredSound(sound)
@@ -693,12 +685,31 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                     sound.displayName
                 )
             } finally {
-                _loadingSoundIds.value = _loadingSoundIds.value - sound.id
+                endLoading(listOf(sound.id))
             }
         }
         activeToggleJobs[sound.id] = job
         job.invokeOnCompletion {
             activeToggleJobs.remove(sound.id, job)
+        }
+    }
+
+    private fun beginLoading(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        synchronized(loadingLock) {
+            ids.forEach { id -> loadingRefCounts[id] = (loadingRefCounts[id] ?: 0) + 1 }
+            _loadingSoundIds.value = loadingRefCounts.keys.toSet()
+        }
+    }
+
+    private fun endLoading(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        synchronized(loadingLock) {
+            ids.forEach { id ->
+                val next = (loadingRefCounts[id] ?: 0) - 1
+                if (next <= 0) loadingRefCounts.remove(id) else loadingRefCounts[id] = next
+            }
+            _loadingSoundIds.value = loadingRefCounts.keys.toSet()
         }
     }
 
@@ -713,7 +724,8 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         val targetIds = soundIds.distinct().take(ExoPlayerMixer.MAX_CONCURRENT_SOUNDS)
         mixLaunchJob = viewModelScope.launch {
             playerEngine.stopAll()
-            _loadingSoundIds.value = _loadingSoundIds.value + targetIds
+            val pendingIds = targetIds.toMutableSet()
+            beginLoading(pendingIds)
             try {
                 targetIds.forEach { id ->
                     val sound = allSounds.value.find { it.id == id } ?: repository.getSoundById(id)
@@ -725,10 +737,15 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                         } catch (_: Exception) {
                         }
                     }
-                    _loadingSoundIds.value = _loadingSoundIds.value - id
+                    if (pendingIds.remove(id)) {
+                        endLoading(listOf(id))
+                    }
                 }
             } finally {
-                _loadingSoundIds.value = _loadingSoundIds.value - targetIds.toSet()
+                if (pendingIds.isNotEmpty()) {
+                    endLoading(pendingIds)
+                    pendingIds.clear()
+                }
             }
         }
     }
@@ -804,7 +821,8 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         cancelActiveToggleJobs()
         mixLaunchJob = viewModelScope.launch {
             playerEngine.stopAll()
-            _loadingSoundIds.value = _loadingSoundIds.value + ids
+            val pendingIds = ids.toMutableSet()
+            beginLoading(pendingIds)
             try {
                 entries.forEach { (id, parsedVol) ->
                     val sound = allSounds.value.find { it.id == id } ?: repository.getSoundById(id)
@@ -819,10 +837,15 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                         } catch (_: Exception) {
                         }
                     }
-                    _loadingSoundIds.value = _loadingSoundIds.value - id
+                    if (pendingIds.remove(id)) {
+                        endLoading(listOf(id))
+                    }
                 }
             } finally {
-                _loadingSoundIds.value = _loadingSoundIds.value - ids.toSet()
+                if (pendingIds.isNotEmpty()) {
+                    endLoading(pendingIds)
+                    pendingIds.clear()
+                }
             }
         }
     }

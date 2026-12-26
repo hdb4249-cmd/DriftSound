@@ -36,6 +36,7 @@ class ConsentAndAdsManager(context: Context) {
         }
     }
     private val isMobileAdsInitializeCalled = AtomicBoolean(false)
+    private val isMobileAdsInitialized = AtomicBoolean(false)
     private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _canRequestAds = MutableStateFlow(false)
@@ -150,20 +151,24 @@ class ConsentAndAdsManager(context: Context) {
         if (BuildConfig.ADMOB_APP_ID.isBlank()) return
         val info = consentInformation ?: return
         if (isMobileAdsInitializeCalled.getAndSet(true)) {
-            runOnMain {
-                _canRequestAds.value = runCatching { info.canRequestAds() }.getOrDefault(false)
+            if (isMobileAdsInitialized.get()) {
+                runOnMain {
+                    _canRequestAds.value = runCatching { info.canRequestAds() }.getOrDefault(false)
+                }
             }
             return
         }
         initScope.launch {
             try {
                 MobileAds.initialize(appContext) {
+                    isMobileAdsInitialized.set(true)
                     runOnMain {
                         _canRequestAds.value = runCatching { info.canRequestAds() }.getOrDefault(false)
                     }
                 }
             } catch (err: Exception) {
                 Log.e(TAG, "MobileAds initialization failed", err)
+                isMobileAdsInitialized.set(false)
                 isMobileAdsInitializeCalled.set(false)
             }
         }

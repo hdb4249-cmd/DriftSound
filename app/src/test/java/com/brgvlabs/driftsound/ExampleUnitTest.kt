@@ -690,7 +690,7 @@ class ExampleUnitTest {
     fun `internal sound and category lookups are safe under Turkish locale`() {
         val original = java.util.Locale.getDefault()
         try {
-            java.util.Locale.setDefault(java.util.Locale("tr", "TR"))
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"))
             assertEquals(
                 NoiseType.PINK,
                 NoiseGenerator.resolveNoiseTypeForSoundId("DSP_PINK_NOISE", "PINK NOISE")
