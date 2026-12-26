@@ -1,6 +1,7 @@
 package com.brgvlabs.driftsound.ads
 
 import android.util.Log
+import android.view.ViewGroup
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -35,6 +36,12 @@ import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.LoadAdError
+import java.util.concurrent.atomic.AtomicBoolean
+
+private class ManagedBannerAd(
+    val adView: AdView,
+    val isDisposed: AtomicBoolean = AtomicBoolean(false)
+)
 
 /**
  * Compact 50dp fixed banner strip placed cleanly above the bottom navigation bar.
@@ -52,38 +59,70 @@ fun AdBannerBar(
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var isAdLoaded by remember(adUnitId) { mutableStateOf(false) }
+    var isAdLoaded by remember(context, adUnitId) { mutableStateOf(false) }
 
-    val adView = remember(context, adUnitId) {
-        AdView(context).apply {
-            setAdSize(AdSize.BANNER)
-            this.adUnitId = adUnitId
-            adListener = object : AdListener() {
-                override fun onAdLoaded() {
-                    isAdLoaded = true
-                }
+    val managedBanner = remember(context, adUnitId) {
+        val disposedFlag = AtomicBoolean(false)
+        try {
+            val view = AdView(context).apply {
+                setAdSize(AdSize.BANNER)
+                this.adUnitId = adUnitId
+                adListener = object : AdListener() {
+                    override fun onAdLoaded() {
+                        if (!disposedFlag.get()) {
+                            isAdLoaded = true
+                        }
+                    }
 
-                override fun onAdFailedToLoad(error: LoadAdError) {
-                    Log.w("AdBannerBar", "Banner failed to load: ${error.message}")
-                    isAdLoaded = false
+                    override fun onAdFailedToLoad(error: LoadAdError) {
+                        Log.w("AdBannerBar", "Banner failed to load: ${error.message}")
+                        if (!disposedFlag.get()) {
+                            isAdLoaded = false
+                        }
+                    }
                 }
+                loadAd(AdRequest.Builder().build())
             }
-            loadAd(AdRequest.Builder().build())
+            ManagedBannerAd(adView = view, isDisposed = disposedFlag)
+        } catch (e: Exception) {
+            Log.w("AdBannerBar", "Could not initialize banner ad view", e)
+            null
         }
-    }
+    } ?: return
 
-    DisposableEffect(lifecycleOwner, adView) {
+    val adView = managedBanner.adView
+
+    DisposableEffect(lifecycleOwner, managedBanner) {
         val observer = LifecycleEventObserver { _, event ->
+            if (managedBanner.isDisposed.get()) return@LifecycleEventObserver
             when (event) {
-                Lifecycle.Event.ON_RESUME -> adView.resume()
-                Lifecycle.Event.ON_PAUSE -> adView.pause()
+                Lifecycle.Event.ON_RESUME -> try {
+                    adView.resume()
+                } catch (_: Exception) {
+                }
+                Lifecycle.Event.ON_PAUSE -> try {
+                    adView.pause()
+                } catch (_: Exception) {
+                }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            managedBanner.isDisposed.set(true)
             lifecycleOwner.lifecycle.removeObserver(observer)
-            adView.destroy()
+            try {
+                adView.adListener = object : AdListener() {}
+            } catch (_: Exception) {
+            }
+            try {
+                (adView.parent as? ViewGroup)?.removeView(adView)
+            } catch (_: Exception) {
+            }
+            try {
+                adView.destroy()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -110,7 +149,15 @@ fun AdBannerBar(
                     .height(50.dp),
                 contentAlignment = Alignment.Center
             ) {
-                AndroidView(factory = { adView })
+                AndroidView(
+                    factory = {
+                        (adView.parent as? ViewGroup)?.removeView(adView)
+                        adView
+                    },
+                    onRelease = { view ->
+                        (view.parent as? ViewGroup)?.removeView(view)
+                    }
+                )
             }
         }
     }

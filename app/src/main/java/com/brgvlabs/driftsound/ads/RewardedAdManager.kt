@@ -31,6 +31,7 @@ class RewardedAdManager(
 
     private var rewardedAd: RewardedAd? = null
     private var canRequestAdsFlag: Boolean = false
+    private var isReleased: Boolean = false
     private var retryAttempt: Int = 0
     private var pendingRetryRunnable: Runnable? = null
 
@@ -45,6 +46,7 @@ class RewardedAdManager(
 
     fun updateCanRequestAds(canRequest: Boolean) {
         runOnMain {
+            if (isReleased) return@runOnMain
             canRequestAdsFlag = canRequest
             if (canRequest) {
                 preloadAdIfNeeded()
@@ -59,34 +61,48 @@ class RewardedAdManager(
 
     fun preloadAdIfNeeded() {
         runOnMain {
-            if (!canRequestAdsFlag || adUnitId.isBlank()) return@runOnMain
+            if (isReleased || !canRequestAdsFlag || adUnitId.isBlank()) return@runOnMain
             if (rewardedAd != null || _isLoadingAd.value || _isShowingAd.value) return@runOnMain
 
             cancelPendingRetry()
             _isLoadingAd.value = true
 
-            val request = AdRequest.Builder().build()
-            RewardedAd.load(
-                appContext,
-                adUnitId,
-                request,
-                object : RewardedAdLoadCallback() {
-                    override fun onAdLoaded(ad: RewardedAd) {
-                        rewardedAd = ad
-                        retryAttempt = 0
-                        _isLoadingAd.value = false
-                        _isAdReady.value = true
-                    }
+            try {
+                val request = AdRequest.Builder().build()
+                RewardedAd.load(
+                    appContext,
+                    adUnitId,
+                    request,
+                    object : RewardedAdLoadCallback() {
+                        override fun onAdLoaded(ad: RewardedAd) {
+                            runOnMain {
+                                if (isReleased) return@runOnMain
+                                rewardedAd = ad
+                                retryAttempt = 0
+                                _isLoadingAd.value = false
+                                _isAdReady.value = true
+                            }
+                        }
 
-                    override fun onAdFailedToLoad(loadAdError: LoadAdError) {
-                        Log.w(TAG, "Rewarded ad failed to load: ${loadAdError.message}")
-                        rewardedAd = null
-                        _isLoadingAd.value = false
-                        _isAdReady.value = false
-                        scheduleRetry()
+                        override fun onAdFailedToLoad(loadAdError: LoadAdError) {
+                            runOnMain {
+                                Log.w(TAG, "Rewarded ad failed to load: ${loadAdError.message}")
+                                if (isReleased) return@runOnMain
+                                rewardedAd = null
+                                _isLoadingAd.value = false
+                                _isAdReady.value = false
+                                scheduleRetry()
+                            }
+                        }
                     }
-                }
-            )
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Rewarded ad load threw unexpectedly", e)
+                rewardedAd = null
+                _isLoadingAd.value = false
+                _isAdReady.value = false
+                scheduleRetry()
+            }
         }
     }
 
@@ -97,7 +113,7 @@ class RewardedAdManager(
         onDismissed: () -> Unit = {}
     ) {
         runOnMain {
-            if (!canRequestAdsFlag || adUnitId.isBlank() || activity.isFinishing || activity.isDestroyed) {
+            if (isReleased || !canRequestAdsFlag || adUnitId.isBlank() || activity.isFinishing || activity.isDestroyed) {
                 onUnavailable()
                 return@runOnMain
             }
@@ -120,30 +136,48 @@ class RewardedAdManager(
 
             adToShow.fullScreenContentCallback = object : FullScreenContentCallback() {
                 override fun onAdDismissedFullScreenContent() {
-                    _isShowingAd.value = false
-                    preloadAdIfNeeded()
-                    onDismissed()
+                    runOnMain {
+                        _isShowingAd.value = false
+                        if (!isReleased) {
+                            preloadAdIfNeeded()
+                            onDismissed()
+                        }
+                    }
                 }
 
                 override fun onAdFailedToShowFullScreenContent(adError: AdError) {
-                    Log.w(TAG, "Rewarded ad failed to show: ${adError.message}")
-                    _isShowingAd.value = false
-                    preloadAdIfNeeded()
-                    onUnavailable()
+                    runOnMain {
+                        Log.w(TAG, "Rewarded ad failed to show: ${adError.message}")
+                        _isShowingAd.value = false
+                        if (!isReleased) {
+                            preloadAdIfNeeded()
+                            onUnavailable()
+                        }
+                    }
                 }
             }
 
-            adToShow.show(activity) {
-                if (!rewardGranted) {
-                    rewardGranted = true
-                    onRewardEarned()
+            try {
+                adToShow.show(activity) {
+                    runOnMain {
+                        if (!isReleased && !rewardGranted) {
+                            rewardGranted = true
+                            onRewardEarned()
+                        }
+                    }
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "Rewarded ad show threw unexpectedly", e)
+                _isShowingAd.value = false
+                preloadAdIfNeeded()
+                onUnavailable()
             }
         }
     }
 
     fun release() {
         runOnMain {
+            isReleased = true
             cancelPendingRetry()
             rewardedAd = null
             _isAdReady.value = false
@@ -154,7 +188,7 @@ class RewardedAdManager(
 
     private fun scheduleRetry() {
         cancelPendingRetry()
-        if (!canRequestAdsFlag || adUnitId.isBlank()) return
+        if (isReleased || !canRequestAdsFlag || adUnitId.isBlank()) return
         val delayMs = min(INITIAL_RETRY_MS shl retryAttempt.coerceAtMost(5), MAX_RETRY_MS)
         retryAttempt++
         val runnable = Runnable {

@@ -334,6 +334,7 @@ class PlaybackSessionManager private constructor(appContext: Context) {
     }
 
     fun setSynthHighPassHz(hz: Float) {
+        if (!hz.isFinite()) return
         val clampedHpf = hz.coerceIn(20f, 2000f)
         val current = _synthState.value
         val adjustedLpf = current.lowPassHz.coerceAtLeast((clampedHpf * 1.25f).coerceAtLeast(200f))
@@ -349,6 +350,7 @@ class PlaybackSessionManager private constructor(appContext: Context) {
     }
 
     fun setSynthLowPassHz(hz: Float) {
+        if (!hz.isFinite()) return
         val clampedLpf = hz.coerceIn(200f, 16000f)
         val current = _synthState.value
         val adjustedHpf = current.highPassHz.coerceAtMost((clampedLpf / 1.25f).coerceAtLeast(20f))
@@ -372,6 +374,7 @@ class PlaybackSessionManager private constructor(appContext: Context) {
     }
 
     fun setSynthVolume(volume: Float) {
+        if (!volume.isFinite()) return
         val clamped = volume.coerceIn(0f, 1f)
         _synthState.value = _synthState.value.copy(volume = clamped)
         if (synthCreated) {
@@ -385,8 +388,8 @@ class PlaybackSessionManager private constructor(appContext: Context) {
         lpfHz: Float,
         autoStart: Boolean = true
     ) {
-        val safeHpf = hpfHz.coerceIn(20f, 2000f)
-        val safeLpf = lpfHz.coerceIn((safeHpf * 1.25f).coerceAtLeast(200f), 16000f)
+        val safeHpf = (if (hpfHz.isFinite()) hpfHz else 60f).coerceIn(20f, 2000f)
+        val safeLpf = (if (lpfHz.isFinite()) lpfHz else 2800f).coerceIn((safeHpf * 1.25f).coerceAtLeast(200f), 16000f)
         val shouldPlay = autoStart || _synthState.value.isPlaying
         val updated = _synthState.value.copy(
             noiseColor = color,

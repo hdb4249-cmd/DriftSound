@@ -850,4 +850,38 @@ class ExampleUnitTest {
         assertTrue(StudioPassPolicy.isPhotoBackdropLocked(isPassActive = false))
         assertFalse(StudioPassPolicy.isPhotoBackdropLocked(isPassActive = true))
     }
+
+    @Test
+    fun `dsp noise processor handles NaN and infinite parameters safely`() {
+        val processor = DspNoiseProcessor()
+        val buf = FloatArray(512)
+        processor.processBlock(
+            output = buf,
+            color = SynthNoiseColor.PINK,
+            targetHpfHz = Float.NaN,
+            targetLpfHz = Float.POSITIVE_INFINITY,
+            targetGain = Float.NaN
+        )
+        for (sample in buf) {
+            assertTrue("Expected finite sample when inputs are NaN/Infinity", sample.isFinite())
+            assertTrue("Expected bounded sample in [-1, 1]", sample in -1.0f..1.0f)
+        }
+    }
+
+    @Test
+    fun `sleep stats calculator handles extreme durationSeconds without Long overflow`() {
+        val now = 1_800_000_000_000L
+        val hugeSession = UsageSession(
+            id = 1,
+            soundId = "rain",
+            soundName = "Gentle Rain",
+            category = "Rain",
+            startedAtMillis = now - 60_000L,
+            durationSeconds = Long.MAX_VALUE
+        )
+        val mergedSeconds = SleepStatsCalculator.computeMergedDurationSeconds(listOf(hugeSession))
+        assertTrue("Expected non-negative merged duration without overflow", mergedSeconds > 0L)
+        val summary = SleepStatsCalculator.buildWeeklySummary(listOf(hugeSession), referenceNowMillis = now)
+        assertTrue("Expected non-negative weekly totalSeconds without overflow", summary.totalSeconds > 0L)
+    }
 }

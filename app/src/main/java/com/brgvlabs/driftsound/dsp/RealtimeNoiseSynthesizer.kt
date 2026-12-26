@@ -133,9 +133,10 @@ class DspNoiseProcessor(
         targetLpfHz: Float,
         targetGain: Float
     ) {
-        val safeHpf = targetHpfHz.toDouble().coerceIn(20.0, 4000.0)
-        val safeLpf = targetLpfHz.toDouble().coerceIn((safeHpf * 1.25).coerceAtLeast(150.0), 16000.0)
-        val safeGain = targetGain.toDouble().coerceIn(0.0, 1.0)
+        val safeHpf = (if (targetHpfHz.isFinite()) targetHpfHz.toDouble() else 60.0).coerceIn(20.0, 4000.0)
+        val safeLpf = (if (targetLpfHz.isFinite()) targetLpfHz.toDouble() else 2800.0)
+            .coerceIn((safeHpf * 1.25).coerceAtLeast(150.0), 16000.0)
+        val safeGain = (if (targetGain.isFinite()) targetGain.toDouble() else 0.0).coerceIn(0.0, 1.0)
 
         for (i in output.indices) {
             // Smooth parameter transitions sample-by-sample
@@ -248,10 +249,15 @@ class RealtimeNoiseSynthesizer {
         val previous = currentSessionRef.getAndSet(session)
         previous?.stopRequested?.set(true)
 
-        Thread({
-            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            runAudioLoop(session)
-        }, "DriftSound-DSP-Synth").start()
+        try {
+            Thread({
+                runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
+                runAudioLoop(session)
+            }, "DriftSound-DSP-Synth").start()
+        } catch (_: Exception) {
+            currentSessionRef.compareAndSet(session, null)
+            runCatching { onUnexpectedStop?.invoke() }
+        }
     }
 
     /**

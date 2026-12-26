@@ -1242,6 +1242,7 @@ fun CartoonMoonMascot(
         }
     }
     Canvas(modifier = modifier) {
+        if (size.width <= 0f || size.height <= 0f) return@Canvas
         val r = minOf(size.width, size.height) * 0.32f
         val bobY = if (isAudioPlaying) sin(t * 1.25f) * 3.5f else 0f
         val center = Offset(size.width * 0.50f, size.height * 0.52f + bobY)

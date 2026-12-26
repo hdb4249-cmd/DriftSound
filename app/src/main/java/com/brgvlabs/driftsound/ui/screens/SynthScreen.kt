@@ -815,11 +815,13 @@ private fun SavedSynthPresetCard(
 }
 
 private fun hzToLogPos(hz: Float, minHz: Float, maxHz: Float): Float {
+    if (!hz.isFinite()) return 0f
     val clamped = hz.coerceIn(minHz, maxHz)
     return (ln(clamped / minHz) / ln(maxHz / minHz)).coerceIn(0f, 1f)
 }
 
 private fun logPosToHz(pos: Float, minHz: Float, maxHz: Float): Float {
+    if (!pos.isFinite()) return minHz
     val clamped = pos.coerceIn(0f, 1f)
     return minHz * (maxHz / minHz).pow(clamped)
 }

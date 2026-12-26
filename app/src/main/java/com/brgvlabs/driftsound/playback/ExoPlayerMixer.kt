@@ -222,12 +222,13 @@ class ExoPlayerMixer(
 
         evictIfAtCapacity()
 
+        var createdPlayer: ExoPlayer? = null
         try {
             val focusOutcome = prepareFocusForStart()
             val shouldPlayImmediately = focusOutcome == FocusRequestOutcome.GRANTED
             val needsLoopSmoothing = sound.source != "generated"
             trackEnvelopeMultipliers[sound.id] = 0.05f
-            val player = buildPlayer(isRemote = false).apply {
+            val player = buildPlayer(isRemote = false).also { createdPlayer = it }.apply {
                 val mediaItem = MediaItem.fromUri(Uri.fromFile(soundFile))
                 setMediaItem(mediaItem)
                 repeatMode = Player.REPEAT_MODE_ONE
@@ -248,6 +249,12 @@ class ExoPlayerMixer(
 
             registerActivePlayer(sound, player, smoothLoopEdges = needsLoopSmoothing)
         } catch (_: Exception) {
+            if (createdPlayer != null && playerMap[sound.id] !== createdPlayer) {
+                try {
+                    createdPlayer?.release()
+                } catch (_: Exception) {
+                }
+            }
             stopSound(sound.id)
             onPlaybackError?.invoke(sound)
         }
@@ -270,11 +277,12 @@ class ExoPlayerMixer(
 
         evictIfAtCapacity()
 
+        var createdPlayer: ExoPlayer? = null
         try {
             val focusOutcome = prepareFocusForStart()
             val shouldPlayImmediately = focusOutcome == FocusRequestOutcome.GRANTED
             trackEnvelopeMultipliers[sound.id] = 0.05f
-            val player = buildPlayer(isRemote = true).apply {
+            val player = buildPlayer(isRemote = true).also { createdPlayer = it }.apply {
                 val mediaItem = MediaItem.fromUri(Uri.parse(streamUrl))
                 setMediaItem(mediaItem)
                 repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
@@ -295,6 +303,12 @@ class ExoPlayerMixer(
 
             registerActivePlayer(sound, player, smoothLoopEdges = loop)
         } catch (_: Exception) {
+            if (createdPlayer != null && playerMap[sound.id] !== createdPlayer) {
+                try {
+                    createdPlayer?.release()
+                } catch (_: Exception) {
+                }
+            }
             stopSound(sound.id)
             onPlaybackError?.invoke(sound)
         }
@@ -427,7 +441,7 @@ class ExoPlayerMixer(
     }
 
     override fun setSoundVolume(soundId: String, volume: Float) {
-        if (!playerMap.containsKey(soundId)) return
+        if (!playerMap.containsKey(soundId) || !volume.isFinite()) return
         val clampedVolume = volume.coerceIn(0.0f, 1.0f)
 
         val currentMap = _activeMixState.value.toMutableMap()
@@ -574,7 +588,8 @@ class ExoPlayerMixer(
         val state = _activeMixState.value[soundId] ?: return
         val env = trackEnvelopeMultipliers[soundId] ?: 1.0f
         val mult = _masterFadeMultiplier.value
-        playerMap[soundId]?.volume = (state.volume * mult * env).coerceIn(0f, 1f)
+        val targetVol = state.volume * mult * env
+        playerMap[soundId]?.volume = if (targetVol.isFinite()) targetVol.coerceIn(0f, 1f) else 0f
     }
 
     private fun applyVolumesToPlayers() {
@@ -586,8 +601,9 @@ class ExoPlayerMixer(
     private fun syncForegroundService(forceWakeLockRefresh: Boolean = false) {
         val active = _activeMixState.value.values
         val parts = mutableListOf<String>()
-        if (externalSynthActive && !externalSynthDescription.isNullOrBlank()) {
-            parts.add(externalSynthDescription!!)
+        val synthDesc = externalSynthDescription
+        if (externalSynthActive && !synthDesc.isNullOrBlank()) {
+            parts.add(synthDesc)
         }
         parts.addAll(active.map { it.sound.displayName })
         val needsWakeLock = externalSynthActive || _remainingTimerSeconds.value > 0L
@@ -643,7 +659,14 @@ class ExoPlayerMixer(
                     .setAcceptsDelayedFocusGain(true)
                     .build()
             }
-            return when (audioFocusRequest?.let { am.requestAudioFocus(it) }) {
+            val result = try {
+                audioFocusRequest?.let { am.requestAudioFocus(it) }
+            } catch (_: Exception) {
+                hasAudioFocus = false
+                hasDelayedFocusRequest = false
+                return FocusRequestOutcome.FAILED
+            }
+            return when (result) {
                 AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> {
                     hasAudioFocus = true
                     hasDelayedFocusRequest = false
@@ -668,7 +691,10 @@ class ExoPlayerMixer(
         if (!hasAudioFocus && !hasDelayedFocusRequest) return
         val am = audioManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+            try {
+                audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+            } catch (_: Exception) {
+            }
         }
         hasAudioFocus = false
         hasDelayedFocusRequest = false

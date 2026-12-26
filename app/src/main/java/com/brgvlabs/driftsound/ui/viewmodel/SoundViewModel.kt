@@ -268,16 +268,26 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             sessionManager.playbackErrorEvents.collect { failedSound ->
-                repository.invalidateCachedAudio(failedSound)
+                try {
+                    repository.invalidateCachedAudio(failedSound)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
 
                 if (failedSound.source == "generated" && retriedCorruptSoundIds.add(failedSound.id)) {
-                    val recovered = runCatching {
+                    val recovered = try {
                         val freshFile = repository.prepareSoundFile(failedSound.copy(localFilePath = null))
                         playerEngine.toggleSound(
                             failedSound.copy(localFilePath = freshFile.absolutePath),
                             freshFile
                         )
-                    }.isSuccess
+                        true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        false
+                    }
                     if (recovered) {
                         _statusBannerMessage.value = getApplication<Application>().getString(
                             R.string.status_audio_refreshed,
@@ -369,11 +379,14 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     fun applyCustomSynthPreset(preset: SynthPreset) {
         val color = runCatching { SynthNoiseColor.valueOf(preset.noiseColor) }
             .getOrDefault(SynthNoiseColor.PINK)
-        setSynthVolume(preset.volume)
+        val safeVolume = if (preset.volume.isFinite()) preset.volume else 0.75f
+        val safeHpf = if (preset.highPassHz.isFinite()) preset.highPassHz else 60f
+        val safeLpf = if (preset.lowPassHz.isFinite()) preset.lowPassHz else 2800f
+        setSynthVolume(safeVolume)
         applySynthFrequencyProfile(
             color = color,
-            hpfHz = preset.highPassHz,
-            lpfHz = preset.lowPassHz,
+            hpfHz = safeHpf,
+            lpfHz = safeLpf,
             autoStart = true
         )
     }
@@ -556,6 +569,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setVisualIntensity(value: Float) {
+        if (!value.isFinite()) return
         _visualIntensity.value = value.coerceIn(0.15f, 1.0f)
     }
 
@@ -572,6 +586,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setNightBrightness(brightness: Float) {
+        if (!brightness.isFinite()) return
         val clamped = brightness.coerceIn(0.15f, 1.0f)
         viewModelScope.launch {
             preferencesStore.setNightBrightness(clamped)
@@ -579,6 +594,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setWarmEyeCareTint(tint: Float) {
+        if (!tint.isFinite()) return
         val clamped = tint.coerceIn(0.0f, MAX_WARM_EYE_CARE_TINT)
         viewModelScope.launch {
             preferencesStore.setWarmEyeCareTint(clamped)
@@ -636,7 +652,12 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
             // Cache non-radio remote tracks in the background so subsequent plays are instant & offline-ready
             if (sound.source != "radiobrowser" && activeCacheJobs[sound.id]?.isActive != true) {
                 val job = viewModelScope.launch(Dispatchers.IO) {
-                    runCatching { repository.cacheRemoteAudioIfMissing(sound) }
+                    try {
+                        repository.cacheRemoteAudioIfMissing(sound)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    }
                 }
                 activeCacheJobs[sound.id] = job
                 job.invokeOnCompletion {
@@ -689,7 +710,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     fun playQuickPreset(soundIds: List<String>) {
         mixLaunchJob?.cancel()
         cancelActiveToggleJobs()
-        val targetIds = soundIds.take(ExoPlayerMixer.MAX_CONCURRENT_SOUNDS)
+        val targetIds = soundIds.distinct().take(ExoPlayerMixer.MAX_CONCURRENT_SOUNDS)
         mixLaunchJob = viewModelScope.launch {
             playerEngine.stopAll()
             _loadingSoundIds.value = _loadingSoundIds.value + targetIds
@@ -697,7 +718,12 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                 targetIds.forEach { id ->
                     val sound = allSounds.value.find { it.id == id } ?: repository.getSoundById(id)
                     if (sound != null) {
-                        runCatching { startConfiguredSound(sound) }
+                        try {
+                            startConfiguredSound(sound)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                        }
                     }
                     _loadingSoundIds.value = _loadingSoundIds.value - id
                 }
@@ -751,18 +777,28 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveCurrentMix(mixName: String) {
+        val trimmed = mixName.trim()
         val currentActive = activeMix.value.values.map { Pair(it.sound, it.volume) }
-        if (currentActive.isNotEmpty()) {
+        if (trimmed.isNotEmpty() && currentActive.isNotEmpty()) {
             viewModelScope.launch {
-                repository.saveCustomMix(mixName, currentActive)
+                try {
+                    repository.saveCustomMix(trimmed, currentActive)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
             }
         }
     }
 
     fun playCustomMix(mix: CustomMix) {
-        val ids = SoundRepositoryImpl.decodeCustomMixIds(mix.soundIdsCsv)
+        val rawIds = SoundRepositoryImpl.decodeCustomMixIds(mix.soundIdsCsv)
+        val rawVolumes = mix.volumesCsv.split(",").map { it.trim().toFloatOrNull() }
+        val entries = rawIds
+            .mapIndexed { index, id -> id to rawVolumes.getOrNull(index) }
+            .distinctBy { it.first }
             .take(ExoPlayerMixer.MAX_CONCURRENT_SOUNDS)
-        val volumes = mix.volumesCsv.split(",").mapNotNull { it.toFloatOrNull() }
+        val ids = entries.map { it.first }
 
         mixLaunchJob?.cancel()
         cancelActiveToggleJobs()
@@ -770,12 +806,18 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
             playerEngine.stopAll()
             _loadingSoundIds.value = _loadingSoundIds.value + ids
             try {
-                ids.forEachIndexed { index, id ->
+                entries.forEach { (id, parsedVol) ->
                     val sound = allSounds.value.find { it.id == id } ?: repository.getSoundById(id)
                     if (sound != null) {
-                        val vol = volumes.getOrElse(index) { sound.defaultVolume }.coerceIn(0f, 1f)
+                        val fallbackVol = sound.defaultVolume.takeIf { it.isFinite() } ?: 0.8f
+                        val vol = (parsedVol?.takeIf { it.isFinite() } ?: fallbackVol).coerceIn(0f, 1f)
                         val configured = sound.copy(defaultVolume = vol)
-                        runCatching { startConfiguredSound(configured) }
+                        try {
+                            startConfiguredSound(configured)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                        }
                     }
                     _loadingSoundIds.value = _loadingSoundIds.value - id
                 }

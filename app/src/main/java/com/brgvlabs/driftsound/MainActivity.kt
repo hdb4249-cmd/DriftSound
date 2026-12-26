@@ -2,6 +2,8 @@ package com.brgvlabs.driftsound
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -232,19 +234,20 @@ fun DriftSoundApp(
 
     // Sync Activity hardware window brightness when dimmed below 100%
     LaunchedEffect(appearance.nightBrightness) {
-        val window = (context as? Activity)?.window ?: return@LaunchedEffect
+        val window = context.findActivity()?.window ?: return@LaunchedEffect
         val params = window.attributes
-        params.screenBrightness = if (appearance.nightBrightness >= 0.98f) {
+        val safeBrightness = if (appearance.nightBrightness.isFinite()) appearance.nightBrightness else 0.85f
+        params.screenBrightness = if (safeBrightness >= 0.98f) {
             WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         } else {
-            appearance.nightBrightness.coerceIn(0.08f, 1.0f)
+            safeBrightness.coerceIn(0.08f, 1.0f)
         }
         window.attributes = params
     }
 
     // Keep screen awake only while OLED Bedside Sleep Mode is active; automatically clears when timer ends
     DisposableEffect(isSleepModeActive) {
-        val window = (context as? Activity)?.window
+        val window = context.findActivity()?.window
         if (isSleepModeActive) {
             window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
@@ -257,19 +260,26 @@ fun DriftSoundApp(
 
     val navigateToTab: (String) -> Unit = { route ->
         if (currentRoute != route) {
-            navController.navigate(route) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    saveState = true
+            val startDestId = runCatching { navController.graph.findStartDestination().id }.getOrNull()
+            if (startDestId != null) {
+                navController.navigate(route) {
+                    popUpTo(startDestId) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = true
                 }
-                launchSingleTop = true
-                restoreState = true
             }
         }
     }
 
     val openStats: () -> Unit = {
-        navController.navigate(NavRoute.Stats.route) {
-            launchSingleTop = true
+        if (currentRoute != NavRoute.Stats.route) {
+            runCatching {
+                navController.navigate(NavRoute.Stats.route) {
+                    launchSingleTop = true
+                }
+            }
         }
     }
 
@@ -285,7 +295,7 @@ fun DriftSoundApp(
             viewModel.shouldPromptForNotificationPermission()
         ) {
             viewModel.markNotificationPromptShown()
-            onRequestNotificationPermission()
+            runCatching { onRequestNotificationPermission() }
         }
     }
 
@@ -398,7 +408,7 @@ fun DriftSoundApp(
                         onOpenStats = openStats,
                         isPrivacyOptionsRequired = isPrivacyOptionsRequired,
                         onOpenPrivacyOptions = {
-                            val activity = context as? Activity ?: return@SettingsScreen
+                            val activity = context.findActivity() ?: return@SettingsScreen
                             consentAndAdsManager.showPrivacyOptionsForm(activity) { err ->
                                 if (!err.isNullOrBlank()) {
                                     coroutineScope.launch {
@@ -435,7 +445,11 @@ fun DriftSoundApp(
                 composable(NavRoute.Stats.route) {
                     StatsScreen(
                         viewModel = viewModel,
-                        onNavigateBack = { navController.popBackStack() }
+                        onNavigateBack = {
+                            if (navController.currentDestination?.route == NavRoute.Stats.route) {
+                                navController.popBackStack()
+                            }
+                        }
                     )
                 }
             }
@@ -520,7 +534,7 @@ fun DriftSoundApp(
             isLoadingAd = isRewardedAdLoading,
             unavailableMessage = studioPassUnavailableMessage,
             onWatchAd = {
-                val activity = context as? Activity
+                val activity = context.findActivity()
                 if (BuildConfig.ADMOB_REWARDED_ID.isBlank() || activity == null) {
                     studioPassUnavailableMessage = adsDisabledMsg
                     return@StudioPassDialog
@@ -531,11 +545,11 @@ fun DriftSoundApp(
                     return@StudioPassDialog
                 }
                 studioPassUnavailableMessage = null
-                val actionToRun = pendingUnlockedAction
-                pendingUnlockedAction = null
                 rewardedAdManager.showRewardedAd(
                     activity = activity,
                     onRewardEarned = {
+                        val actionToRun = pendingUnlockedAction
+                        pendingUnlockedAction = null
                         viewModel.grantStudioPass24Hours()
                         showStudioPassDialog = false
                         actionToRun?.invoke()
@@ -556,4 +570,10 @@ fun DriftSoundApp(
         )
     }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

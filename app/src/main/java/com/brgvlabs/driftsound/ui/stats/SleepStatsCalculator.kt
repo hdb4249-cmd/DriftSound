@@ -109,7 +109,8 @@ object SleepStatsCalculator {
         windowStartMs: Long,
         windowEndMs: Long
     ): ClippedSession? {
-        val durMs = session.durationSeconds.coerceAtLeast(0L) * 1000L
+        val safeDurSec = session.durationSeconds.coerceIn(0L, Long.MAX_VALUE / 1000L)
+        val durMs = safeDurSec * 1000L
         if (durMs <= 0L) return null
         val sessionStart = session.startedAtMillis
         val sessionEnd = if (Long.MAX_VALUE - sessionStart < durMs) Long.MAX_VALUE else sessionStart + durMs
@@ -124,8 +125,15 @@ object SleepStatsCalculator {
      */
     fun computeMergedDurationSeconds(sessions: List<UsageSession>): Long {
         val intervals = sessions.mapNotNull { session ->
-            val dur = session.durationSeconds.coerceAtLeast(0L)
-            if (dur <= 0L) null else session.startedAtMillis to (session.startedAtMillis + dur * 1000L)
+            val safeDurSec = session.durationSeconds.coerceIn(0L, Long.MAX_VALUE / 1000L)
+            if (safeDurSec <= 0L) {
+                null
+            } else {
+                val start = session.startedAtMillis
+                val durMs = safeDurSec * 1000L
+                val end = if (Long.MAX_VALUE - start < durMs) Long.MAX_VALUE else start + durMs
+                start to end
+            }
         }
         return computeMergedIntervalSeconds(intervals)
     }

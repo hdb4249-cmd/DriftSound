@@ -140,8 +140,12 @@ class PlaybackService : MediaSessionService() {
                     val playStateChanged = isPlaying != lastIsPlaying
                     val wakeChanged = holdWakeLock != lastHoldWakeLock
                     if (wakeChanged || (holdWakeLock && forceWakeLockRefresh)) {
-                        activeService.syncWakeLock(holdWakeLock, forceRefresh = forceWakeLockRefresh)
                         lastHoldWakeLock = holdWakeLock
+                        runOnMain {
+                            if (!holdWakeLock || (!activeService.isStopping && lastActiveCount > 0)) {
+                                activeService.syncWakeLock(holdWakeLock, forceRefresh = forceWakeLockRefresh)
+                            }
+                        }
                     }
                     val elapsed = now - lastNotifyElapsedMs
                     if (!countChanged && !playStateChanged && elapsed < MIN_NOTIFY_INTERVAL_MS) {
@@ -383,8 +387,9 @@ class PlaybackService : MediaSessionService() {
         releaseWakeLock()
         sessionPlayer?.clearMixState()
         stopForegroundCompat()
-        if (targetStartId > 0) {
-            stopSelfResult(targetStartId)
+        val stopId = if (targetStartId > 0) targetStartId else latestStartId
+        if (stopId > 0) {
+            stopSelfResult(stopId)
         } else {
             stopSelf()
         }

@@ -2,6 +2,8 @@ package com.brgvlabs.driftsound.ads
 
 import android.app.Activity
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.brgvlabs.driftsound.BuildConfig
 import com.google.android.gms.ads.MobileAds
@@ -24,8 +26,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 class ConsentAndAdsManager(context: Context) {
 
     private val appContext = context.applicationContext
-    private val consentInformation: ConsentInformation =
-        UserMessagingPlatform.getConsentInformation(appContext)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val consentInformation: ConsentInformation? by lazy {
+        try {
+            UserMessagingPlatform.getConsentInformation(appContext)
+        } catch (e: Exception) {
+            Log.w(TAG, "UMP ConsentInformation unavailable", e)
+            null
+        }
+    }
     private val isMobileAdsInitializeCalled = AtomicBoolean(false)
     private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -36,83 +45,135 @@ class ConsentAndAdsManager(context: Context) {
     val isPrivacyOptionsRequired: StateFlow<Boolean> = _isPrivacyOptionsRequired.asStateFlow()
 
     fun gatherConsentAndInitAds(activity: Activity) {
-        if (BuildConfig.ADMOB_APP_ID.isBlank()) {
-            _canRequestAds.value = false
-            _isPrivacyOptionsRequired.value = false
+        if (BuildConfig.ADMOB_APP_ID.isBlank() || activity.isFinishing || activity.isDestroyed) {
+            if (BuildConfig.ADMOB_APP_ID.isBlank()) {
+                _canRequestAds.value = false
+                _isPrivacyOptionsRequired.value = false
+            }
             return
         }
 
+        val info = consentInformation ?: return
         val params = ConsentRequestParameters.Builder().build()
 
-        consentInformation.requestConsentInfoUpdate(
-            activity,
-            params,
-            {
-                updatePrivacyOptionsRequirement()
-                if (activity.isFinishing || activity.isDestroyed) return@requestConsentInfoUpdate
-                UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { formError ->
-                    if (formError != null) {
-                        Log.w(TAG, "Consent form notice: ${formError.message}")
+        try {
+            info.requestConsentInfoUpdate(
+                activity,
+                params,
+                {
+                    runOnMain {
+                        updatePrivacyOptionsRequirement()
+                        if (activity.isFinishing || activity.isDestroyed) return@runOnMain
+                        try {
+                            UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { formError ->
+                                runOnMain {
+                                    if (formError != null) {
+                                        Log.w(TAG, "Consent form notice: ${formError.message}")
+                                    }
+                                    updatePrivacyOptionsRequirement()
+                                    if (info.canRequestAds()) {
+                                        initializeMobileAdsIfNeeded()
+                                    }
+                                }
+                            }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Could not show consent form", e)
+                        }
                     }
-                    updatePrivacyOptionsRequirement()
-                    if (consentInformation.canRequestAds()) {
-                        initializeMobileAdsIfNeeded()
+                },
+                { requestError ->
+                    runOnMain {
+                        Log.w(TAG, "Consent info update failed: ${requestError.message}")
+                        updatePrivacyOptionsRequirement()
+                        if (info.canRequestAds()) {
+                            initializeMobileAdsIfNeeded()
+                        }
                     }
                 }
-            },
-            { requestError ->
-                Log.w(TAG, "Consent info update failed: ${requestError.message}")
-                updatePrivacyOptionsRequirement()
-                if (consentInformation.canRequestAds()) {
-                    initializeMobileAdsIfNeeded()
-                }
-            }
-        )
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Consent info update threw unexpectedly", e)
+        }
 
         // Allow cached consent from a prior session to initialize immediately while update runs.
-        updatePrivacyOptionsRequirement()
-        if (consentInformation.canRequestAds()) {
-            initializeMobileAdsIfNeeded()
+        try {
+            updatePrivacyOptionsRequirement()
+            if (info.canRequestAds()) {
+                initializeMobileAdsIfNeeded()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read cached consent state", e)
         }
     }
 
     fun showPrivacyOptionsForm(activity: Activity, onComplete: (String?) -> Unit = {}) {
-        if (activity.isFinishing || activity.isDestroyed) {
+        if (BuildConfig.ADMOB_APP_ID.isBlank() || activity.isFinishing || activity.isDestroyed) {
             onComplete(null)
             return
         }
-        UserMessagingPlatform.showPrivacyOptionsForm(activity) { formError ->
-            updatePrivacyOptionsRequirement()
-            if (consentInformation.canRequestAds()) {
-                initializeMobileAdsIfNeeded()
-            } else {
-                _canRequestAds.value = false
+        val info = consentInformation ?: run {
+            onComplete("Consent unavailable")
+            return
+        }
+        try {
+            UserMessagingPlatform.showPrivacyOptionsForm(activity) { formError ->
+                runOnMain {
+                    updatePrivacyOptionsRequirement()
+                    if (info.canRequestAds()) {
+                        initializeMobileAdsIfNeeded()
+                    } else {
+                        _canRequestAds.value = false
+                    }
+                    onComplete(formError?.message)
+                }
             }
-            onComplete(formError?.message)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not open privacy options form", e)
+            onComplete(e.message)
         }
     }
 
     private fun updatePrivacyOptionsRequirement() {
-        _isPrivacyOptionsRequired.value =
-            consentInformation.privacyOptionsRequirementStatus ==
-            ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED
+        val info = consentInformation ?: run {
+            _isPrivacyOptionsRequired.value = false
+            return
+        }
+        _isPrivacyOptionsRequired.value = try {
+            info.privacyOptionsRequirementStatus ==
+                ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun initializeMobileAdsIfNeeded() {
         if (BuildConfig.ADMOB_APP_ID.isBlank()) return
+        val info = consentInformation ?: return
         if (isMobileAdsInitializeCalled.getAndSet(true)) {
-            _canRequestAds.value = consentInformation.canRequestAds()
+            runOnMain {
+                _canRequestAds.value = runCatching { info.canRequestAds() }.getOrDefault(false)
+            }
             return
         }
         initScope.launch {
-            runCatching {
+            try {
                 MobileAds.initialize(appContext) {
-                    _canRequestAds.value = consentInformation.canRequestAds()
+                    runOnMain {
+                        _canRequestAds.value = runCatching { info.canRequestAds() }.getOrDefault(false)
+                    }
                 }
-            }.onFailure { err ->
+            } catch (err: Exception) {
                 Log.e(TAG, "MobileAds initialization failed", err)
                 isMobileAdsInitializeCalled.set(false)
             }
+        }
+    }
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
         }
     }
 

@@ -56,10 +56,12 @@ class SleepPreferencesStore(private val context: Context) {
             val themeName = prefs[Keys.GRADIENT_THEME] ?: SleepGradientTheme.MIDNIGHT_AURORA.name
             val theme = runCatching { SleepGradientTheme.valueOf(themeName) }
                 .getOrDefault(SleepGradientTheme.MIDNIGHT_AURORA)
+            val rawBrightness = prefs[Keys.NIGHT_BRIGHTNESS]
+            val rawWarmTint = prefs[Keys.WARM_EYE_CARE_TINT]
             SleepAppearanceSettings(
                 oledPureBlack = prefs[Keys.OLED_PURE_BLACK] ?: true,
-                nightBrightness = (prefs[Keys.NIGHT_BRIGHTNESS] ?: 0.85f).coerceIn(0.15f, 1.0f),
-                warmEyeCareTint = (prefs[Keys.WARM_EYE_CARE_TINT] ?: 0.20f).coerceIn(0.0f, MAX_WARM_EYE_CARE_TINT),
+                nightBrightness = (rawBrightness?.takeIf { it.isFinite() } ?: 0.85f).coerceIn(0.15f, 1.0f),
+                warmEyeCareTint = (rawWarmTint?.takeIf { it.isFinite() } ?: 0.20f).coerceIn(0.0f, MAX_WARM_EYE_CARE_TINT),
                 animatedGradientEnabled = prefs[Keys.ANIMATED_GRADIENT] ?: true,
                 gradientTheme = theme
             )
@@ -79,12 +81,14 @@ class SleepPreferencesStore(private val context: Context) {
     }
 
     suspend fun setNightBrightness(brightness: Float) {
+        if (!brightness.isFinite()) return
         context.sleepSettingsDataStore.edit {
             it[Keys.NIGHT_BRIGHTNESS] = brightness.coerceIn(0.15f, 1.0f)
         }
     }
 
     suspend fun setWarmEyeCareTint(tint: Float) {
+        if (!tint.isFinite()) return
         context.sleepSettingsDataStore.edit {
             it[Keys.WARM_EYE_CARE_TINT] = tint.coerceIn(0.0f, MAX_WARM_EYE_CARE_TINT)
         }
