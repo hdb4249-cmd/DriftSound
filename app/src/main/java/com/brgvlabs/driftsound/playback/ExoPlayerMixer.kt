@@ -235,7 +235,8 @@ class ExoPlayerMixer(
                 focusOutcome == FocusRequestOutcome.ALREADY_GRANTED
             val needsLoopSmoothing = sound.source != "generated"
             trackEnvelopeMultipliers[sound.id] = 0.05f
-            val player = buildPlayer(isRemote = false).also { createdPlayer = it }.apply {
+            val player = buildPlayer(isRemote = false).also { createdPlayer = it }
+            player.apply {
                 val mediaItem = MediaItem.fromUri(Uri.fromFile(soundFile))
                 setMediaItem(mediaItem)
                 repeatMode = Player.REPEAT_MODE_ONE
@@ -243,6 +244,7 @@ class ExoPlayerMixer(
                 addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         coroutineScope.launch(Dispatchers.Main) {
+                            if (playerMap[sound.id] !== player) return@launch
                             stopSound(sound.id)
                             onPlaybackError?.invoke(sound)
                         }
@@ -290,7 +292,8 @@ class ExoPlayerMixer(
             val shouldPlayImmediately = focusOutcome == FocusRequestOutcome.GRANTED ||
                 focusOutcome == FocusRequestOutcome.ALREADY_GRANTED
             trackEnvelopeMultipliers[sound.id] = 0.05f
-            val player = buildPlayer(isRemote = true).also { createdPlayer = it }.apply {
+            val player = buildPlayer(isRemote = true).also { createdPlayer = it }
+            player.apply {
                 val mediaItem = MediaItem.fromUri(Uri.parse(streamUrl))
                 setMediaItem(mediaItem)
                 repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
@@ -298,6 +301,7 @@ class ExoPlayerMixer(
                 addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         coroutineScope.launch(Dispatchers.Main) {
+                            if (playerMap[sound.id] !== player) return@launch
                             stopSound(sound.id)
                             onPlaybackError?.invoke(sound)
                         }

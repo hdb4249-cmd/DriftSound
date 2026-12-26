@@ -313,7 +313,12 @@ class PlaybackService : MediaSessionService() {
                 clearSessionAndStop(startId, force = true)
             } else if (intentEpoch < stateEpoch.get()) {
                 // Stale start intent superseded by a later Stop or Play transition;
-                // tear down without clobbering static state owned by a newer queued start.
+                // mark stopping and clear runningInstance so a concurrent update cannot
+                // hijack this dying instance while a newer queued start can still restore it.
+                isStopping = true
+                if (runningInstance === this) {
+                    runningInstance = null
+                }
                 releaseWakeLock()
                 sessionPlayer?.clearMixState()
                 stopForegroundCompat()
