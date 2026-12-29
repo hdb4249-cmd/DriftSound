@@ -44,6 +44,7 @@ googleid = "1.1.1"
 media3 = "1.5.1"
 playServicesAds = "25.5.0"
 userMessagingPlatform = "4.0.0"
+fragment = "1.8.9"
 
 
 [libraries]
@@ -104,6 +105,7 @@ androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplaye
 androidx-media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
 play-services-ads = { group = "com.google.android.gms", name = "play-services-ads", version.ref = "playServicesAds" }
 user-messaging-platform = { group = "com.google.android.ump", name = "user-messaging-platform", version.ref = "userMessagingPlatform" }
+androidx-fragment = { group = "androidx.fragment", name = "fragment", version.ref = "fragment" }
 
 
 [plugins]

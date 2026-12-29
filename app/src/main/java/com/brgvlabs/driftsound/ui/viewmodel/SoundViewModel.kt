@@ -137,6 +137,17 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         _showSplash.value = false
     }
 
+    fun skipSplash() {
+        _showSplash.value = false
+    }
+
+    fun shouldShowSplashForLaunch(fromNotification: Boolean, isStateRestored: Boolean): Boolean {
+        return com.brgvlabs.driftsound.ui.components.shouldShowSplashForLaunch(
+            fromNotification = fromNotification,
+            isStateRestored = isStateRestored
+        )
+    }
+
     private val _pendingBrightness = MutableStateFlow<Float?>(null)
     private val _pendingWarmTint = MutableStateFlow<Float?>(null)
     private val _pendingVisualIntensity = MutableStateFlow<Float?>(null)

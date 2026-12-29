@@ -25,3 +25,6 @@ jobs:
 
       - name: Compile and run unit tests
         run: ./gradlew :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:processDebugMainManifest :app:testDebugUnitTest --no-daemon
+
+      - name: Run Android Lint
+        run: ./gradlew :app:lintDebug --no-daemon

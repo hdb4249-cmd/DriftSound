@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,20 +68,31 @@ import com.brgvlabs.driftsound.ui.theme.PlusJakartaFontFamily
 import kotlin.math.PI
 import kotlin.math.sin
 
-// Each splash screen displays comfortably for ~2.2s (under 2.5s each), overlapping softly into a 4.25s total sequence.
-private const val TOTAL_SPLASH_MS = 4250f
-private const val STUDIO_FADE_OUT_START_MS = 1920f
-private const val STUDIO_FADE_OUT_END_MS = 2180f
-private const val APP_FADE_IN_START_MS = 1980f
-private const val APP_FADE_IN_END_MS = 2240f
-private const val APP_EXIT_START_MS = 3920f
-private const val APP_EXIT_END_MS = 4250f
+internal object SplashTimings {
+    // Combined sequence finishes in 2.4s total (~1.26s BRGV labs + ~1.36s DriftSound with 0.22s overlap).
+    const val TOTAL_SPLASH_MS = 2400f
+    const val STUDIO_FADE_OUT_START_MS = 1040f
+    const val STUDIO_FADE_OUT_END_MS = 1260f
+    const val APP_FADE_IN_START_MS = 1040f
+    const val APP_FADE_IN_END_MS = 1260f
+    const val APP_EXIT_START_MS = 2180f
+    const val APP_EXIT_END_MS = 2400f
+}
+
+internal fun effectiveSplashFontScaleFactor(systemFontScale: Float): Float {
+    val safe = systemFontScale.coerceAtLeast(1f)
+    return safe.coerceAtMost(1.35f) / safe
+}
+
+internal fun shouldShowSplashForLaunch(fromNotification: Boolean, isStateRestored: Boolean): Boolean {
+    return !fromNotification && !isStateRestored
+}
 
 private val EaseDraw = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 private val EaseReveal = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private val EasePop = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f)
 
-// Studio splash palette matching the BRGV labs HTML animation.
+// Studio splash palette matching the BRGV labs animation.
 private val BrgvBackground = Color(0xFF070512)
 private val BrgvGlow = Color(0x57883EFF)
 private val BrgvOuterStart = Color(0xFF9E6CFF)
@@ -95,15 +108,15 @@ private val BrgvLabsSub = Color(0xFFAEB4C0)
 private val BrgvTagline = Color(0xFF7F57F5)
 
 // Companion DriftSound splash palette aligned with OLED dark theme.
-private val DriftBackground = Color(0xFF04040A)
+internal val DriftSplashBackground = Color(0xFF04040A)
 private val DriftMoonTop = Color(0xFFF7EFE2)
 private val DriftMoonBottom = OnImmersiveText
 private val DriftHaloWarm = Color(0xFFF3D5A5)
 
 private val NotoSansFontFamily = FontFamily(
-    Font(R.font.noto_sans, FontWeight.SemiBold),
-    Font(R.font.noto_sans, FontWeight.Bold),
-    Font(R.font.noto_sans, FontWeight.ExtraBold)
+    Font(R.font.noto_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.noto_sans_bold, FontWeight.Bold),
+    Font(R.font.noto_sans_extrabold, FontWeight.ExtraBold)
 )
 
 private data class SplashStar(val xFrac: Float, val yFrac: Float, val radiusPx: Float, val phase: Float)
@@ -125,9 +138,9 @@ private val SPLASH_STARS = listOf(
 
 /**
  * Sequential dual splash screen overlay:
- * 1) BRGV labs studio splash (~2.2s)
- * 2) DriftSound OLED app splash (~2.3s)
- * Overlapping crossfade brings total sequence to 4.25s, with tap-to-skip support.
+ * 1) BRGV labs studio splash (~1.26s)
+ * 2) DriftSound OLED app splash (~1.36s)
+ * Overlapping crossfade brings total sequence to 2.4s, with tap-to-skip and TalkBack support.
  */
 @Composable
 fun SplashSequenceOverlay(
@@ -137,14 +150,23 @@ fun SplashSequenceOverlay(
     val timeline = remember { Animatable(0f) }
     val skipFade = remember { Animatable(1f) }
     var isSkipping by remember { mutableStateOf(false) }
+    var finishedEmitted by remember { mutableStateOf(false) }
+    val skipLabel = stringResource(R.string.cd_skip_splash)
+
+    fun emitFinishedOnce() {
+        if (!finishedEmitted) {
+            finishedEmitted = true
+            onFinished()
+        }
+    }
 
     LaunchedEffect(Unit) {
         timeline.animateTo(
-            targetValue = TOTAL_SPLASH_MS,
-            animationSpec = tween(durationMillis = TOTAL_SPLASH_MS.toInt(), easing = LinearEasing)
+            targetValue = SplashTimings.TOTAL_SPLASH_MS,
+            animationSpec = tween(durationMillis = SplashTimings.TOTAL_SPLASH_MS.toInt(), easing = LinearEasing)
         )
         if (!isSkipping) {
-            onFinished()
+            emitFinishedOnce()
         }
     }
 
@@ -152,35 +174,38 @@ fun SplashSequenceOverlay(
         if (isSkipping) {
             skipFade.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 160, easing = LinearEasing)
+                animationSpec = tween(durationMillis = 150, easing = LinearEasing)
             )
-            onFinished()
+            emitFinishedOnce()
         }
     }
 
     val elapsedMs = timeline.value
-    val studioAlpha = 1f - progress(elapsedMs, STUDIO_FADE_OUT_START_MS, STUDIO_FADE_OUT_END_MS, EaseReveal)
-    val studioScale = 1f - 0.03f * progress(elapsedMs, STUDIO_FADE_OUT_START_MS, STUDIO_FADE_OUT_END_MS, EaseReveal)
+    val studioAlpha = 1f - progress(elapsedMs, SplashTimings.STUDIO_FADE_OUT_START_MS, SplashTimings.STUDIO_FADE_OUT_END_MS, EaseReveal)
+    val studioScale = 1f - 0.03f * progress(elapsedMs, SplashTimings.STUDIO_FADE_OUT_START_MS, SplashTimings.STUDIO_FADE_OUT_END_MS, EaseReveal)
 
-    val appEnterAlpha = progress(elapsedMs, APP_FADE_IN_START_MS, APP_FADE_IN_END_MS, EaseReveal)
-    val appExitAlpha = 1f - progress(elapsedMs, APP_EXIT_START_MS, APP_EXIT_END_MS, EaseReveal)
+    val appEnterAlpha = progress(elapsedMs, SplashTimings.APP_FADE_IN_START_MS, SplashTimings.APP_FADE_IN_END_MS, EaseReveal)
+    val appExitAlpha = 1f - progress(elapsedMs, SplashTimings.APP_EXIT_START_MS, SplashTimings.APP_EXIT_END_MS, EaseReveal)
     val appAlpha = appEnterAlpha * appExitAlpha
-    val appLocalMs = (elapsedMs - APP_FADE_IN_START_MS).coerceAtLeast(0f)
+    val appLocalMs = (elapsedMs - SplashTimings.APP_FADE_IN_START_MS).coerceAtLeast(0f)
     val appScale = (0.97f + 0.03f * appEnterAlpha) * (1f + 0.02f * (1f - appExitAlpha))
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .background(DriftSplashBackground)
             .graphicsLayer { alpha = skipFade.value }
+            .semantics { isTraversalGroup = true }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = null
+                indication = null,
+                onClickLabel = skipLabel
             ) {
                 isSkipping = true
             }
             .testTag("splash_sequence_overlay")
     ) {
-        if (studioAlpha > 0.005f && elapsedMs < STUDIO_FADE_OUT_END_MS + 16f) {
+        if (studioAlpha > 0.005f && elapsedMs < SplashTimings.STUDIO_FADE_OUT_END_MS + 16f) {
             BrgvLabsSplashContent(
                 localMs = elapsedMs,
                 modifier = Modifier
@@ -193,7 +218,7 @@ fun SplashSequenceOverlay(
             )
         }
 
-        if (elapsedMs >= APP_FADE_IN_START_MS - 16f && appAlpha > 0.005f) {
+        if (elapsedMs >= SplashTimings.APP_FADE_IN_START_MS - 16f && appAlpha > 0.005f) {
             DriftSoundSplashContent(
                 localMs = appLocalMs,
                 modifier = Modifier
@@ -218,17 +243,17 @@ private fun BrgvLabsSplashContent(
     val brandSecondary = stringResource(R.string.splash_studio_secondary)
     val taglineText = stringResource(R.string.splash_studio_tagline)
 
-    val glowIn = progress(localMs, 30f, 440f, EaseReveal)
-    val glowPulse = if (localMs > 860f) {
-        0.90f + 0.10f * sin(((localMs - 860f) / 1100f) * PI).toFloat()
+    val glowIn = progress(localMs, 20f, 260f, EaseReveal)
+    val glowPulse = if (localMs > 500f) {
+        0.90f + 0.10f * sin(((localMs - 500f) / 680f) * PI).toFloat()
     } else 1f
-    val dotPop = progress(localMs, 30f, 340f, EasePop)
-    val outerDraw = progress(localMs, 120f, 720f, EaseDraw)
-    val innerDraw = progress(localMs, 320f, 860f, EaseDraw)
-    val innerFill = progress(localMs, 620f, 960f, EaseReveal)
-    val settleProgress = progress(localMs, 780f, 1220f, EaseReveal)
-    val titleProgress = progress(localMs, 880f, 1300f, EaseReveal)
-    val tagProgress = progress(localMs, 1060f, 1460f, EaseReveal)
+    val dotPop = progress(localMs, 20f, 210f, EasePop)
+    val outerDraw = progress(localMs, 70f, 420f, EaseDraw)
+    val innerDraw = progress(localMs, 180f, 500f, EaseDraw)
+    val innerFill = progress(localMs, 350f, 560f, EaseReveal)
+    val settleProgress = progress(localMs, 450f, 700f, EaseReveal)
+    val titleProgress = progress(localMs, 500f, 740f, EaseReveal)
+    val tagProgress = progress(localMs, 600f, 840f, EaseReveal)
 
     BoxWithConstraints(
         modifier = modifier
@@ -331,11 +356,13 @@ private fun BrgvWordmarkBlock(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
+    val scaleFactor = effectiveSplashFontScaleFactor(density.fontScale)
     val slideOffsetPx = with(density) { (if (horizontal) 24.dp else 14.dp).toPx() }
     val tagSlidePx = with(density) { 10.dp.toPx() }
-    val titleSize = if (horizontal) 54.sp else 42.sp
-    val tagSize = if (horizontal) 15.sp else 12.sp
-    val tagSpacing = (if (horizontal) 6.5f else 5.2f) + (1f - tagProgress) * 3.0f
+    val titleSize = (if (horizontal) 54f else 42f).let { (it * scaleFactor).sp }
+    val tagSize = (if (horizontal) 15f else 12f).let { (it * scaleFactor).sp }
+    val baseTagSpacing = if (horizontal) 6.5f else if (density.fontScale > 1.15f) 3.4f else 5.0f
+    val tagSpacing = (baseTagSpacing + (1f - tagProgress) * 2.4f) * scaleFactor
 
     Column(
         modifier = modifier,
@@ -346,7 +373,7 @@ private fun BrgvWordmarkBlock(
                 withStyle(
                     SpanStyle(
                         brush = Brush.verticalGradient(listOf(BrgvTextTop, BrgvTextBottom)),
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.ExtraBold
                     )
                 ) {
                     append(brandPrimary)
@@ -364,10 +391,11 @@ private fun BrgvWordmarkBlock(
             style = TextStyle(
                 fontFamily = NotoSansFontFamily,
                 fontSize = titleSize,
-                letterSpacing = (-0.8).sp,
+                letterSpacing = (-0.8 * scaleFactor).sp,
                 lineHeight = titleSize
             ),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.graphicsLayer {
                 alpha = titleProgress
                 if (horizontal) {
@@ -388,7 +416,8 @@ private fun BrgvWordmarkBlock(
                 color = BrgvTagline
             ),
             textAlign = if (horizontal) TextAlign.Start else TextAlign.Center,
-            maxLines = 1,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.graphicsLayer {
                 alpha = tagProgress
                 translationY = tagSlidePx * (1f - tagProgress)
@@ -519,18 +548,18 @@ private fun DriftSoundSplashContent(
     val appSecondary = stringResource(R.string.splash_app_secondary)
     val taglineText = stringResource(R.string.splash_app_tagline)
 
-    val auroraIn = progress(localMs, 0f, 420f, EaseReveal)
-    val moonPop = progress(localMs, 80f, 520f, EasePop)
-    val wave1Draw = progress(localMs, 260f, 680f, EaseDraw)
-    val wave2Draw = progress(localMs, 420f, 840f, EaseDraw)
-    val rippleProgress = progress(localMs, 680f, 1420f, EaseReveal)
-    val settleProgress = progress(localMs, 680f, 1120f, EaseReveal)
-    val titleProgress = progress(localMs, 760f, 1180f, EaseReveal)
-    val tagProgress = progress(localMs, 940f, 1340f, EaseReveal)
+    val auroraIn = progress(localMs, 0f, 240f, EaseReveal)
+    val moonPop = progress(localMs, 40f, 300f, EasePop)
+    val wave1Draw = progress(localMs, 150f, 400f, EaseDraw)
+    val wave2Draw = progress(localMs, 240f, 500f, EaseDraw)
+    val rippleProgress = progress(localMs, 380f, 860f, EaseReveal)
+    val settleProgress = progress(localMs, 380f, 640f, EaseReveal)
+    val titleProgress = progress(localMs, 440f, 680f, EaseReveal)
+    val tagProgress = progress(localMs, 540f, 780f, EaseReveal)
 
     BoxWithConstraints(
         modifier = modifier
-            .background(DriftBackground)
+            .background(DriftSplashBackground)
             .padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -679,11 +708,13 @@ private fun DriftWordmarkBlock(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
+    val scaleFactor = effectiveSplashFontScaleFactor(density.fontScale)
     val slideOffsetPx = with(density) { (if (horizontal) 24.dp else 14.dp).toPx() }
     val tagSlidePx = with(density) { 10.dp.toPx() }
-    val titleSize = if (horizontal) 52.sp else 42.sp
-    val tagSize = if (horizontal) 14.sp else 11.5.sp
-    val tagSpacing = (if (horizontal) 5.5f else 4.2f) + (1f - tagProgress) * 2.8f
+    val titleSize = (if (horizontal) 52f else 42f).let { (it * scaleFactor).sp }
+    val tagSize = (if (horizontal) 14f else 11.5f).let { (it * scaleFactor).sp }
+    val baseTagSpacing = if (horizontal) 5.5f else if (density.fontScale > 1.15f) 2.8f else 4.0f
+    val tagSpacing = (baseTagSpacing + (1f - tagProgress) * 2.2f) * scaleFactor
 
     Column(
         modifier = modifier,
@@ -713,10 +744,11 @@ private fun DriftWordmarkBlock(
             style = TextStyle(
                 fontFamily = OutfitFontFamily,
                 fontSize = titleSize,
-                letterSpacing = (-0.6).sp,
+                letterSpacing = (-0.6 * scaleFactor).sp,
                 lineHeight = titleSize
             ),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.graphicsLayer {
                 alpha = titleProgress
                 if (horizontal) {
@@ -737,7 +769,8 @@ private fun DriftWordmarkBlock(
                 color = ImmersiveTealSecondary
             ),
             textAlign = if (horizontal) TextAlign.Start else TextAlign.Center,
-            maxLines = 1,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.graphicsLayer {
                 alpha = tagProgress
                 translationY = tagSlidePx * (1f - tagProgress)

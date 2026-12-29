@@ -51,6 +51,7 @@ class PlaybackService : MediaSessionService() {
         const val EXTRA_HOLD_WAKELOCK = "extra_hold_wakelock"
         const val EXTRA_IS_PLAYING = "extra_is_playing"
         const val EXTRA_KEEP_ALIVE_WHEN_PAUSED = "extra_keep_alive_when_paused"
+        const val EXTRA_FROM_NOTIFICATION = "extra_from_notification"
         private const val EXTRA_STATE_EPOCH = "extra_state_epoch"
 
         private val stateEpoch = AtomicLong(0L)
@@ -284,6 +285,7 @@ class PlaybackService : MediaSessionService() {
             0,
             Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_FROM_NOTIFICATION, true)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -514,18 +516,16 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.playback_channel_name),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = getString(R.string.playback_channel_description)
-                setShowBadge(false)
-            }
-            val manager = getSystemService(NotificationManager::class.java)
-            manager?.createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.playback_channel_name),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = getString(R.string.playback_channel_description)
+            setShowBadge(false)
         }
+        val manager = getSystemService(NotificationManager::class.java)
+        manager?.createNotificationChannel(channel)
     }
 
     private fun buildNotification(activeCount: Int, summary: String): Notification {
@@ -534,6 +534,7 @@ class PlaybackService : MediaSessionService() {
             0,
             Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_FROM_NOTIFICATION, true)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

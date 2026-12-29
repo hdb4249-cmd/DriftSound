@@ -8,13 +8,15 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
-import android.os.Build
 import android.os.SystemClock
+import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -32,6 +34,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
+@OptIn(UnstableApi::class)
 class ExoPlayerMixer(
     private val context: Context,
     private val coroutineScope: CoroutineScope
@@ -344,7 +347,7 @@ class ExoPlayerMixer(
             trackEnvelopeMultipliers[sound.id] = 0.05f
             val player = buildPlayer(isRemote = true).also { createdPlayer = it }
             player.apply {
-                val mediaItem = MediaItem.fromUri(Uri.parse(streamUrl))
+                val mediaItem = MediaItem.fromUri(streamUrl.toUri())
                 setMediaItem(mediaItem)
                 repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
                 volume = 0.02f
@@ -876,55 +879,50 @@ class ExoPlayerMixer(
         if (hasAudioFocus) return FocusRequestOutcome.ALREADY_GRANTED
         if (hasDelayedFocusRequest) return FocusRequestOutcome.DELAYED
         val am = audioManager ?: return FocusRequestOutcome.GRANTED
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (audioFocusRequest == null) {
-                audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
-                    .setOnAudioFocusChangeListener(focusChangeListener)
-                    .setAcceptsDelayedFocusGain(true)
-                    .build()
+        if (audioFocusRequest == null) {
+            audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setOnAudioFocusChangeListener(focusChangeListener)
+                .setAcceptsDelayedFocusGain(true)
+                .build()
+        }
+        val result = try {
+            audioFocusRequest?.let { am.requestAudioFocus(it) }
+        } catch (_: Exception) {
+            hasAudioFocus = false
+            hasDelayedFocusRequest = false
+            return FocusRequestOutcome.FAILED
+        }
+        return when (result) {
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> {
+                hasAudioFocus = true
+                hasDelayedFocusRequest = false
+                FocusRequestOutcome.GRANTED
             }
-            val result = try {
-                audioFocusRequest?.let { am.requestAudioFocus(it) }
-            } catch (_: Exception) {
+            AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> {
+                hasAudioFocus = false
+                hasDelayedFocusRequest = true
+                FocusRequestOutcome.DELAYED
+            }
+            else -> {
                 hasAudioFocus = false
                 hasDelayedFocusRequest = false
-                return FocusRequestOutcome.FAILED
-            }
-            return when (result) {
-                AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> {
-                    hasAudioFocus = true
-                    hasDelayedFocusRequest = false
-                    FocusRequestOutcome.GRANTED
-                }
-                AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> {
-                    hasAudioFocus = false
-                    hasDelayedFocusRequest = true
-                    FocusRequestOutcome.DELAYED
-                }
-                else -> {
-                    hasAudioFocus = false
-                    hasDelayedFocusRequest = false
-                    FocusRequestOutcome.FAILED
-                }
+                FocusRequestOutcome.FAILED
             }
         }
-        return FocusRequestOutcome.GRANTED
     }
 
     private fun abandonAudioFocus() {
         if (!hasAudioFocus && !hasDelayedFocusRequest) return
         val am = audioManager ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            try {
-                audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
-            } catch (_: Exception) {
-            }
+        try {
+            audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+        } catch (_: Exception) {
         }
         hasAudioFocus = false
         hasDelayedFocusRequest = false

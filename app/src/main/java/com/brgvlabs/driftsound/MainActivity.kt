@@ -6,13 +6,16 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.core.net.toUri
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -96,6 +99,8 @@ import com.brgvlabs.driftsound.ads.StudioPassPolicy
 import com.brgvlabs.driftsound.data.preferences.SleepGradientTheme
 import com.brgvlabs.driftsound.ui.components.AnimatedSleepGradientBackground
 import com.brgvlabs.driftsound.ui.components.BedsideSleepModeOverlay
+import com.brgvlabs.driftsound.playback.PlaybackService
+import com.brgvlabs.driftsound.ui.components.DriftSplashBackground
 import com.brgvlabs.driftsound.ui.components.LocalSleepAppearance
 import com.brgvlabs.driftsound.ui.components.NightDisplayDialog
 import com.brgvlabs.driftsound.ui.components.SleepTimerDialog
@@ -133,33 +138,65 @@ class MainActivity : ComponentActivity() {
         consentAndAdsManager = ConsentAndAdsManager.getInstance(applicationContext)
         rewardedAdManager = RewardedAdManager(applicationContext)
 
+        val launchedFromNotification = intent?.getBooleanExtra(PlaybackService.EXTRA_FROM_NOTIFICATION, false) == true
+        if (!soundViewModel.shouldShowSplashForLaunch(
+                fromNotification = launchedFromNotification,
+                isStateRestored = savedInstanceState != null
+            )
+        ) {
+            soundViewModel.skipSplash()
+        }
+
         setContent {
             val appearance by soundViewModel.appearanceSettings.collectAsStateWithLifecycle()
             val showSplash by soundViewModel.showSplash.collectAsStateWithLifecycle()
 
-            LaunchedEffect(showSplash) {
-                if (!showSplash) {
-                    consentAndAdsManager.gatherConsentAndInitAds(this@MainActivity)
-                }
+            LaunchedEffect(Unit) {
+                consentAndAdsManager.gatherConsentAndInitAds(this@MainActivity)
             }
 
             DriftSoundTheme(
                 oledPureBlack = appearance.oledPureBlack
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    DriftSoundApp(
-                        viewModel = soundViewModel,
-                        consentAndAdsManager = consentAndAdsManager,
-                        rewardedAdManager = rewardedAdManager,
-                        onRequestNotificationPermission = ::checkAndRequestNotificationPermission
-                    )
-                    if (showSplash) {
+                val appRevealAlpha by animateFloatAsState(
+                    targetValue = if (showSplash) 0f else 1f,
+                    animationSpec = tween(durationMillis = 220),
+                    label = "app_reveal_alpha"
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(DriftSplashBackground)
+                ) {
+                    if (!showSplash) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = appRevealAlpha }
+                        ) {
+                            DriftSoundApp(
+                                viewModel = soundViewModel,
+                                consentAndAdsManager = consentAndAdsManager,
+                                rewardedAdManager = rewardedAdManager,
+                                showSplash = showSplash,
+                                onRequestNotificationPermission = ::checkAndRequestNotificationPermission
+                            )
+                        }
+                    } else {
                         SplashSequenceOverlay(
                             onFinished = { soundViewModel.markSplashFinished() }
                         )
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(PlaybackService.EXTRA_FROM_NOTIFICATION, false)) {
+            soundViewModel.skipSplash()
         }
     }
 
@@ -205,6 +242,7 @@ fun DriftSoundApp(
     viewModel: SoundViewModel,
     consentAndAdsManager: ConsentAndAdsManager,
     rewardedAdManager: RewardedAdManager,
+    showSplash: Boolean = false,
     onRequestNotificationPermission: () -> Unit = {}
 ) {
     val navController = rememberNavController()
@@ -341,8 +379,9 @@ fun DriftSoundApp(
 
     val anyAudioActive = activeMix.isNotEmpty() || synthState.isPlaying
 
-    LaunchedEffect(anyAudioActive) {
+    LaunchedEffect(anyAudioActive, showSplash) {
         if (anyAudioActive &&
+            !showSplash &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
                 context,
@@ -499,7 +538,7 @@ fun DriftSoundApp(
                         },
                         onOpenPrivacyPolicy = {
                             val url = BuildConfig.PRIVACY_POLICY_URL.trim()
-                            val uri = runCatching { Uri.parse(url) }.getOrNull()
+                            val uri = runCatching { url.toUri() }.getOrNull()
                             val isValidHttp = uri != null &&
                                 (uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true)) &&
                                 !uri.host.isNullOrBlank()

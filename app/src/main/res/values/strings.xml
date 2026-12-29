@@ -395,4 +395,5 @@
     <string name="splash_app_tagline">REST • RECOVER • DRIFT</string>
     <string name="cd_splash_brgv_logo">BRGV labs logo</string>
     <string name="cd_splash_driftsound_logo">DriftSound logo</string>
+    <string name="cd_skip_splash">Skip intro animation</string>
 </resources>
