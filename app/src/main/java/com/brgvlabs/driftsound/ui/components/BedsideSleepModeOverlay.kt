@@ -4,6 +4,7 @@ import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntOffsetAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -35,10 +36,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BrightnessLow
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
@@ -114,12 +118,18 @@ fun BedsideSleepModeOverlay(
     isSynthPlaying: Boolean,
     synthSummary: String?,
     timerSecondsLeft: Long,
+    isPaused: Boolean = false,
+    isTransientlyPaused: Boolean = false,
+    masterVolume: Float = 1.0f,
+    onMasterVolumeChange: ((Float) -> Unit)? = null,
+    onTogglePauseResume: (() -> Unit)? = null,
     onSelectVisualScene: (VisualScene) -> Unit = {},
     onToggleBreathingGuide: () -> Unit = {},
     onBrightnessChange: (Float) -> Unit,
     onWarmEyeCareChange: (Float) -> Unit,
     onGradientThemeSelected: (SleepGradientTheme) -> Unit,
     onOpenTimerDialog: () -> Unit,
+    onExtendTimer: ((Int) -> Unit)? = null,
     onStopAll: () -> Unit,
     onExitSleepMode: () -> Unit,
     isStudioPassActive: Boolean = false
@@ -129,13 +139,17 @@ fun BedsideSleepModeOverlay(
         enter = fadeIn(),
         exit = fadeOut()
     ) {
-        BackHandler(enabled = visible) {
-            onExitSleepMode()
-        }
-
         var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
         var anchoredTimerEndMillis by remember { mutableLongStateOf(0L) }
         var showControlsDrawer by remember { mutableStateOf(false) }
+
+        BackHandler(enabled = visible) {
+            if (showControlsDrawer) {
+                showControlsDrawer = false
+            } else {
+                onExitSleepMode()
+            }
+        }
         var isMinimalChrome by remember { mutableStateOf(false) }
         var hasShownTapToShowHint by remember { mutableStateOf(false) }
         var showTapToShowHint by remember { mutableStateOf(false) }
@@ -177,18 +191,18 @@ fun BedsideSleepModeOverlay(
 
         LaunchedEffect(visible, lifecycleOwner) {
             if (!visible) return@LaunchedEffect
-            var accumulatedSec = 0f
+            var accumulatedSec = driftPhase
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 var lastNanos = -1L
                 while (true) {
                     withFrameNanos { nanos ->
                         if (lastNanos >= 0L) {
-                            accumulatedSec += ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 1f)
+                            accumulatedSec += ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 12f)
                             driftPhase = accumulatedSec
                         }
                         lastNanos = nanos
                     }
-                    delay(500L)
+                    delay(10_000L)
                 }
             }
         }
@@ -211,8 +225,15 @@ fun BedsideSleepModeOverlay(
 
         val isBreathingActive = breathingGuideEnabled || selectedScene == VisualScene.BREATHING
         val maxDriftPx = with(density) { 9.dp.toPx() }
-        val driftX = (sin(driftPhase * 0.08f) * maxDriftPx).roundToInt()
-        val driftY = (cos(driftPhase * 0.06f) * maxDriftPx).roundToInt()
+        val targetDriftOffset = IntOffset(
+            x = (sin(driftPhase * 0.08f) * maxDriftPx).roundToInt(),
+            y = (cos(driftPhase * 0.06f) * maxDriftPx).roundToInt()
+        )
+        val animatedDriftOffset by animateIntOffsetAsState(
+            targetValue = targetDriftOffset,
+            animationSpec = tween(durationMillis = 8000),
+            label = "oled_burn_in_drift"
+        )
 
         Box(
             modifier = Modifier
@@ -235,6 +256,7 @@ fun BedsideSleepModeOverlay(
                 oledPureBlack = true,
                 gradientTheme = appearance.gradientTheme,
                 isAudioActive = audioSummary.isNotEmpty(),
+                isPaused = isPaused,
                 intensityMultiplier = 0.65f,
                 modifier = Modifier.fillMaxSize()
             )
@@ -244,6 +266,7 @@ fun BedsideSleepModeOverlay(
                 scene = selectedScene,
                 intensity = (visualIntensity * 0.82f).coerceIn(0.22f, 0.90f),
                 isSynthPlaying = isSynthPlaying,
+                isPaused = isPaused,
                 showBreathingGuide = breathingGuideEnabled,
                 modifier = Modifier.fillMaxSize()
             )
@@ -333,6 +356,24 @@ fun BedsideSleepModeOverlay(
                                     }
                                 }
 
+                                if (timerSecondsLeft > 0 && onExtendTimer != null) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Surface(
+                                        onClick = { onExtendTimer(15) },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)),
+                                        modifier = Modifier.testTag("sleep_mode_extend_timer_pill")
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.sleep_timer_plus_15m_short),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.tertiary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+
                                 Spacer(modifier = Modifier.width(6.dp))
 
                                 IconButton(
@@ -349,14 +390,15 @@ fun BedsideSleepModeOverlay(
                         }
                     }
 
-                    // Center: Gentle drifting Cartoon Mascot (hidden when breathing halo takes center stage) + Dimmed Clock + 4-7-8 Cue
+                    // Center: Gentle drifting Crescent Moon emblem (hidden when breathing halo takes center stage) + Dimmed Clock + 4-7-8 Cue
                     Column(
-                        modifier = Modifier.offset { IntOffset(driftX, driftY) },
+                        modifier = Modifier.offset { animatedDriftOffset },
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         if (!isBreathingActive) {
-                            CartoonMoonMascot(
+                            CrescentMoonEmblem(
                                 isAudioPlaying = audioSummary.isNotEmpty(),
+                                isPaused = isPaused,
                                 modifier = Modifier
                                     .size(98.dp)
                                     .testTag("sleep_mode_cartoon_moon")
@@ -398,7 +440,7 @@ fun BedsideSleepModeOverlay(
 
                         if (isBreathingActive) {
                             Spacer(modifier = Modifier.height(14.dp))
-                            BreathingCuePill()
+                            BreathingCuePill(isPaused = isPaused)
                         }
 
                         Spacer(modifier = Modifier.height(14.dp))
@@ -407,12 +449,20 @@ fun BedsideSleepModeOverlay(
                             if (audioSummary.isNotEmpty()) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                                    color = if (isPaused) {
+                                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.20f)
+                                    } else {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
+                                    }
                                 ) {
                                     Text(
-                                        text = audioSummary.joinToString(" • "),
+                                        text = when {
+                                            isTransientlyPaused -> stringResource(R.string.label_paused_focus)
+                                            isPaused -> stringResource(R.string.label_paused_user)
+                                            else -> audioSummary.joinToString(" • ")
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = if (isPaused) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                                         textAlign = TextAlign.Center,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -654,6 +704,44 @@ fun BedsideSleepModeOverlay(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
+
+                                        if (onMasterVolumeChange != null) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.secondary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = stringResource(R.string.label_volume_short),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.width(46.dp)
+                                                )
+                                                Slider(
+                                                    value = masterVolume,
+                                                    onValueChange = onMasterVolumeChange,
+                                                    valueRange = 0.0f..1.0f,
+                                                    colors = SliderDefaults.colors(
+                                                        thumbColor = MaterialTheme.colorScheme.secondary,
+                                                        activeTrackColor = MaterialTheme.colorScheme.secondary
+                                                    ),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .testTag("sleep_mode_volume_slider")
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.label_percent, (masterVolume * 100).toInt()),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -687,6 +775,30 @@ fun BedsideSleepModeOverlay(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+
+                                if (audioSummary.isNotEmpty() && onTogglePauseResume != null) {
+                                    OutlinedButton(
+                                        onClick = onTogglePauseResume,
+                                        shape = CircleShape,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (isPaused) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                            else MaterialTheme.colorScheme.surfaceVariant
+                                        ),
+                                        modifier = Modifier
+                                            .height(54.dp)
+                                            .testTag("sleep_mode_pause_resume_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                            contentDescription = stringResource(
+                                                if (isPaused) R.string.action_resume else R.string.action_pause
+                                            ),
+                                            tint = if (isPaused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
 
                                 if (audioSummary.isNotEmpty()) {

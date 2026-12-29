@@ -1,6 +1,5 @@
 package com.brgvlabs.driftsound.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -21,21 +20,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsRailway
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Forest
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NightsStay
-import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.OfflinePin
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Spa
@@ -48,8 +51,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -78,10 +79,11 @@ import com.brgvlabs.driftsound.data.model.SoundEntity
 fun SoundCard(
     sound: SoundEntity,
     isPlaying: Boolean,
+    isPaused: Boolean = false,
     isLoading: Boolean = false,
     currentVolume: Float,
     onTogglePlay: () -> Unit,
-    onVolumeChange: (Float) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onVolumeChange: (Float) -> Unit,
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -100,7 +102,7 @@ fun SoundCard(
     )
 
     val badgeScale by animateFloatAsState(
-        targetValue = if (isPlaying) 1.12f else 1.0f,
+        targetValue = if (isPlaying && !isPaused) 1.10f else 1.0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessLow
@@ -135,197 +137,194 @@ fun SoundCard(
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = if (isPlaying) 4.dp else 1.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp)
-        ) {
-            // Top Row: Bouncy Sound Icon on left, Favorite & Play/Pause on right
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .graphicsLayer {
-                            scaleX = badgeScale
-                            scaleY = badgeScale
-                        }
-                        .clip(CircleShape)
-                        .background(
-                            if (isPlaying) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.surfaceVariant
-                        ),
-                    contentAlignment = Alignment.Center
+                // Top Row: Sound Icon on left, Favorite & Play/Remove on right
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = getIconForName(sound.iconName, sound.category),
-                        contentDescription = null,
-                        tint = if (isPlaying) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onToggleFavorite,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("fav_button_${sound.id}")
-                    ) {
-                        Icon(
-                            imageVector = if (sound.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = stringResource(
-                                if (sound.isFavorite) R.string.cd_remove_favorite else R.string.cd_add_favorite
-                            ),
-                            tint = if (sound.isFavorite) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(4.dp))
-
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(44.dp)
+                            .graphicsLayer {
+                                scaleX = badgeScale
+                                scaleY = badgeScale
+                            }
                             .clip(CircleShape)
                             .background(
-                                if (isPlaying) MaterialTheme.colorScheme.secondary
-                                else MaterialTheme.colorScheme.primary
+                                if (isPlaying) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceVariant
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        } else {
+                        Icon(
+                            imageVector = getIconForName(sound.iconName, sound.category),
+                            contentDescription = null,
+                            tint = if (isPlaying) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onToggleFavorite,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("fav_button_${sound.id}")
+                        ) {
                             Icon(
-                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                imageVector = if (sound.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 contentDescription = stringResource(
-                                    if (isPlaying) R.string.action_pause else R.string.action_play
+                                    if (sound.isFavorite) R.string.cd_remove_favorite else R.string.cd_add_favorite
                                 ),
-                                tint = if (isPlaying) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onPrimary,
+                                tint = if (sound.isFavorite) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
+
+                        Spacer(modifier = Modifier.width(2.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isPlaying) MaterialTheme.colorScheme.secondary
+                                    else MaterialTheme.colorScheme.primary
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Default.Close else Icons.Default.PlayArrow,
+                                    contentDescription = stringResource(
+                                        if (isPlaying) R.string.cd_remove_from_mix else R.string.action_play
+                                    ),
+                                    tint = if (isPlaying) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-            // Title and Category Badge with full card width
-            Text(
-                text = sound.displayName,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.SemiBold
-                ),
-                maxLines = 2,
-                minLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            val context = LocalContext.current
-            val qualityBadge = remember(context, sound.source, sound.license) {
-                formatSoundQualityBadge(context, sound.source, sound.license)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+                // Title with fixed 2-line slot so grid rows align without height jitter
                 Text(
-                    text = "${sound.category} • $qualityBadge",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                    maxLines = 1,
+                    text = sound.displayName,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp
+                    ),
+                    maxLines = 2,
+                    minLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                if (isPlaying) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    MiniWaveformBadge(color = MaterialTheme.colorScheme.primary)
-                }
-            }
 
-            if (attributionCredit != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+
+                val context = LocalContext.current
+                val qualityBadge = remember(context, sound.source, sound.license) {
+                    formatSoundQualityBadge(context, sound.source, sound.license)
+                }
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = attributionCredit,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = { showAttributionDialog = true },
-                        modifier = Modifier.testTag("credit_info_button_${sound.id}")
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = stringResource(R.string.cd_track_credits, sound.displayName),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
+                        if (!sound.localFilePath.isNullOrBlank()) {
+                            Icon(
+                                imageVector = Icons.Default.OfflinePin,
+                                contentDescription = stringResource(R.string.cd_offline_ready),
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier
+                                    .size(13.dp)
+                                    .padding(end = 3.dp)
+                            )
+                        }
+                        Text(
+                            text = "${sound.category} • $qualityBadge",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (isPlaying) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        MiniWaveformBadge(
+                            color = MaterialTheme.colorScheme.primary,
+                            isPaused = isPaused
                         )
                     }
                 }
-            }
 
-            // Inline Volume Slider when active
-            AnimatedVisibility(visible = isPlaying) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp)
-                ) {
+                if (attributionCredit != null) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = attributionCredit,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { showAttributionDialog = true },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("credit_info_button_${sound.id}")
+                        ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = stringResource(R.string.label_volume),
-                                tint = MaterialTheme.colorScheme.primary,
+                                imageVector = Icons.Default.Info,
+                                contentDescription = stringResource(R.string.cd_track_credits, sound.displayName),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.label_percent, (currentVolume * 100).toInt()),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
+                }
+            }
 
-                    Slider(
-                        value = currentVolume,
-                        onValueChange = onVolumeChange,
-                        valueRange = 0.0f..1.0f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary,
-                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
-                        ),
+            // Slim non-jumping bottom level bar while active (adjust full slider in Active Mix / Mixer tab)
+            if (isPlaying) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                ) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("volume_slider_${sound.id}")
+                            .fillMaxWidth(currentVolume.coerceIn(0f, 1f))
+                            .height(3.dp)
+                            .background(MaterialTheme.colorScheme.primary)
                     )
                 }
             }
@@ -404,6 +403,11 @@ private fun formatSoundQualityBadge(
 private fun getIconForName(iconName: String, category: String): ImageVector {
     return when {
         iconName == "spa" -> Icons.Default.Spa
+        iconName == "pets" -> Icons.Default.Pets
+        iconName == "flight" -> Icons.Default.Flight
+        iconName == "album" -> Icons.Default.Album
+        iconName == "headphones" || category.equals("Binaural", ignoreCase = true) -> Icons.Default.Headphones
+        iconName == "water" || category.equals("Water", ignoreCase = true) -> Icons.Default.Waves
         category.equals("Instrumental", ignoreCase = true) ||
             category.equals("Sleep Music", ignoreCase = true) ||
             iconName == "music_note" -> Icons.Default.MusicNote

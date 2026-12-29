@@ -13,6 +13,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.brgvlabs.driftsound.data.preferences.SleepAppearanceSettings
@@ -33,8 +34,8 @@ fun computeNightDimScrimAlpha(nightBrightness: Float): Float {
 }
 
 /**
- * Rounded dialog container that applies the active Warm Eye-Care tint and calibrated night dim scrim
- * directly inside the Dialog window so dialogs never flash bright white/blue over a dimmed screen.
+ * Rounded dialog container that blends the active Warm Eye-Care tint and night dimming into the
+ * card surface with a restrained top wash so dialog text and buttons remain crisp at low brightness.
  */
 @Composable
 fun EyeCareDialogCard(
@@ -46,28 +47,41 @@ fun EyeCareDialogCard(
 ) {
     val warmAlpha = computeWarmEyeCareAlpha(appearance.warmEyeCareTint)
     val dimAlpha = computeNightDimScrimAlpha(appearance.nightBrightness)
+    val warmSurface = lerp(
+        start = MaterialTheme.colorScheme.surface,
+        stop = Color(0xFFFF7A00),
+        fraction = (warmAlpha * 0.45f).coerceIn(0f, 0.12f)
+    )
+    val tintedContainer = lerp(
+        start = warmSurface,
+        stop = Color.Black,
+        fraction = (dimAlpha * 0.65f).coerceIn(0f, 0.28f)
+    )
+    val warmOverlayAlpha = (warmAlpha * 0.32f).coerceIn(0f, 0.08f)
+    val dimOverlayAlpha = (dimAlpha * 0.30f).coerceIn(0f, 0.12f)
+
     Card(
         modifier = modifier,
         shape = shape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = tintedContainer),
         elevation = CardDefaults.cardElevation(defaultElevation = elevation)
     ) {
         Box {
             Box(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 content()
             }
-            if (warmAlpha > 0.005f) {
+            if (warmOverlayAlpha > 0.005f) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .background(Color(0xFFFF7A00).copy(alpha = warmAlpha))
+                        .background(Color(0xFFFF7A00).copy(alpha = warmOverlayAlpha))
                 )
             }
-            if (dimAlpha > 0.01f) {
+            if (dimOverlayAlpha > 0.01f) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .background(Color.Black.copy(alpha = dimAlpha))
+                        .background(Color.Black.copy(alpha = dimOverlayAlpha))
                 )
             }
         }

@@ -23,3 +23,9 @@ val ImmersiveGoldTertiary = Color(0xFFE5B59B)
 val OnImmersiveText = Color(0xFFDCD6CC)      // Warm soft cream instead of harsh pure white
 val OnImmersiveSubtext = Color(0xFFA29CAE)
 val OnImmersiveMuted = Color(0xFF736E80)
+
+// Muted terracotta error tones (gentle on dark-adapted eyes instead of harsh M3 pink/red)
+val ImmersiveError = Color(0xFFD98A7C)
+val OnImmersiveError = Color(0xFF2B0E0A)
+val ImmersiveErrorContainer = Color(0xFF3E1E1A)
+val OnImmersiveErrorContainer = Color(0xFFF3D4CE)

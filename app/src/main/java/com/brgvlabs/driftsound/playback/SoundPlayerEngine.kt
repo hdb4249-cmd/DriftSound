@@ -10,17 +10,26 @@ import java.io.File
  */
 interface SoundPlayerEngine {
     val isPlaying: StateFlow<Boolean>
+    val isPaused: StateFlow<Boolean>
+    val isTransientlyPaused: StateFlow<Boolean>
     val activeMixState: StateFlow<Map<String, ActiveSoundState>>
     val remainingTimerSeconds: StateFlow<Long>
     val masterFadeMultiplier: StateFlow<Float>
+    val userMasterVolume: StateFlow<Float>
 
     fun toggleSound(sound: SoundEntity, soundFile: File)
     fun toggleLiveStream(sound: SoundEntity, streamUrl: String)
     fun toggleRemoteStream(sound: SoundEntity, streamUrl: String, loop: Boolean = true)
     fun setSoundVolume(soundId: String, volume: Float)
+    fun setMasterVolume(volume: Float) {}
     fun stopSound(soundId: String)
+    fun pauseAll() {}
+    fun resumeAll() {}
     fun stopAll()
     fun startSleepTimer(minutes: Int)
+    fun extendSleepTimer(additionalMinutes: Int) {}
+    fun setTimerFadeOutSeconds(seconds: Int) {}
+    fun setPauseTimerWhenAudioPaused(enabled: Boolean) {}
     fun cancelSleepTimer()
     fun setExternalSynthStatus(isActive: Boolean, description: String?)
     fun isTransientlyPausedForFocus(): Boolean = false

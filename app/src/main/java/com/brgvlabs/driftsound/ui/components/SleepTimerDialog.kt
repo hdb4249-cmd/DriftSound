@@ -49,7 +49,8 @@ fun SleepTimerDialog(
     showSleepModeOption: Boolean = false,
     onEnterSleepMode: (() -> Unit)? = null,
     isStudioPassActive: Boolean = false,
-    onRequestStudioPass: ((onUnlocked: () -> Unit) -> Unit)? = null
+    onRequestStudioPass: ((onUnlocked: () -> Unit) -> Unit)? = null,
+    onExtendTimer: ((Int) -> Unit)? = null
 ) {
     var startOledSleepModeWithTimer by remember { mutableStateOf(showSleepModeOption) }
 
@@ -153,7 +154,6 @@ fun SleepTimerDialog(
                                             onDismiss()
                                         }
                                         if (isLocked && onRequestStudioPass != null) {
-                                            onDismiss()
                                             onRequestStudioPass(applyTimer)
                                         } else {
                                             applyTimer()
@@ -181,6 +181,20 @@ fun SleepTimerDialog(
                                 Spacer(modifier = Modifier.weight(1f))
                             }
                         }
+                    }
+                }
+
+                if (currentRemainingSeconds > 0 && onExtendTimer != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { onExtendTimer(15) },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .testTag("timer_extend_15m_button")
+                    ) {
+                        Text(stringResource(R.string.sleep_timer_extend_15m))
                     }
                 }
 

@@ -32,12 +32,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -57,22 +61,25 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
     val allCategories = listOf(
         "All",
+        "Favorites",
         "Instrumental",
         "Sleep Music",
         "Live Radio",
         "Rain",
+        "Water",
         "Ocean",
         "Thunder",
         "Forest",
+        "Campfire",
+        "Night Crickets",
+        "Ambient",
+        "Binaural",
         "White Noise",
         "Pink Noise",
         "Brown Noise",
         "Fan",
-        "Campfire",
-        "Night Crickets",
         "City Ambience",
-        "Train",
-        "Favorites"
+        "Train"
     )
 
     private val _selectedCategory = MutableStateFlow("All")
@@ -94,6 +101,9 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _statusBannerMessage = MutableStateFlow<String?>(null)
     val statusBannerMessage: StateFlow<String?> = _statusBannerMessage.asStateFlow()
+
+    private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
 
     private val _selectedVisualScene = MutableStateFlow(VisualScene.AUTO)
     val selectedVisualScene: StateFlow<VisualScene> = _selectedVisualScene.asStateFlow()
@@ -158,6 +168,13 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         )
 
     private val _searchAudioResults = MutableStateFlow<List<SoundEntity>>(emptyList())
+    val remoteSearchResultCount: StateFlow<Int> = _searchAudioResults
+        .map { it.size }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = 0
+        )
     private var searchDebounceJob: Job? = null
     private var mixLaunchJob: Job? = null
     private val activeCacheJobs = ConcurrentHashMap<String, Job>()
@@ -219,6 +236,9 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
     val activeMix: StateFlow<Map<String, ActiveSoundState>> = playerEngine.activeMixState
     val isPlaying: StateFlow<Boolean> = playerEngine.isPlaying
+    val isPaused: StateFlow<Boolean> = playerEngine.isPaused
+    val isTransientlyPaused: StateFlow<Boolean> = playerEngine.isTransientlyPaused
+    val userMasterVolume: StateFlow<Float> = playerEngine.userMasterVolume
     val timerRemainingSeconds: StateFlow<Long> = playerEngine.remainingTimerSeconds
 
     val customMixes: StateFlow<List<CustomMix>> = repository.getAllCustomMixes()
@@ -247,7 +267,30 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                 initialValue = emptyList()
             )
 
+    private var masterVolumeHydrated = false
+
     init {
+        viewModelScope.launch {
+            preferencesStore.settingsFlow.collect { settings ->
+                val scene = runCatching { VisualScene.valueOf(settings.visualSceneName) }
+                    .getOrDefault(VisualScene.AUTO)
+                if (_selectedVisualScene.value != scene) {
+                    _selectedVisualScene.value = scene
+                    _curatedBackdrops.value = CuratedVisualBackdrops.backdropsForScene(scene)
+                    _currentBackdropIndex.value = 0
+                }
+                _visualIntensity.value = settings.visualIntensity
+                _breathingGuideEnabled.value = settings.breathingGuideEnabled
+                _showPhotoBackdrop.value = settings.showPhotoBackdrop
+                playerEngine.setTimerFadeOutSeconds(settings.timerFadeOutSeconds)
+                playerEngine.setPauseTimerWhenAudioPaused(settings.pauseTimerWhenAudioPaused)
+                if (!masterVolumeHydrated) {
+                    masterVolumeHydrated = true
+                    playerEngine.setMasterVolume(settings.userMasterVolume)
+                }
+            }
+        }
+
         viewModelScope.launch {
             preferencesStore.studioPassUntilMillisFlow.collect { untilMillis ->
                 _studioPassUntilMillis.value = untilMillis
@@ -291,25 +334,29 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                         false
                     }
                     if (recovered) {
-                        _statusBannerMessage.value = getApplication<Application>().getString(
-                            R.string.status_audio_refreshed,
-                            failedSound.displayName
+                        _snackbarEvents.tryEmit(
+                            getApplication<Application>().getString(
+                                R.string.status_audio_refreshed,
+                                failedSound.displayName
+                            )
                         )
                         return@collect
                     }
                 }
 
-                _statusBannerMessage.value = if (failedSound.source == "generated") {
-                    getApplication<Application>().getString(
-                        R.string.status_could_not_play,
-                        failedSound.displayName
-                    )
-                } else {
-                    getApplication<Application>().getString(
-                        R.string.status_stream_unavailable,
-                        failedSound.displayName
-                    )
-                }
+                _snackbarEvents.tryEmit(
+                    if (failedSound.source == "generated") {
+                        getApplication<Application>().getString(
+                            R.string.status_could_not_play,
+                            failedSound.displayName
+                        )
+                    } else {
+                        getApplication<Application>().getString(
+                            R.string.status_stream_unavailable,
+                            failedSound.displayName
+                        )
+                    }
+                )
             }
         }
 
@@ -331,6 +378,20 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                 throw e
             } catch (_: Exception) {
                 // Remote suggestion warm-up is best-effort
+            }
+            // Silently pre-warm the top 2 starter tracks so first tap plays instantaneously
+            try {
+                delay(4000L)
+                listOf("inst_slow_piano", "ambient_gentle_rain").forEach { starterId ->
+                    val starter = repository.getSoundById(starterId)
+                    if (starter != null && starter.source == "generated") {
+                        repository.prepareSoundFile(starter)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Background pre-warm is best-effort
             }
         }
     }
@@ -366,6 +427,8 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSynthVolume(volume: Float) = sessionManager.setSynthVolume(volume)
 
+    fun setSynthWaveLfoEnabled(enabled: Boolean) = sessionManager.setSynthWaveLfoEnabled(enabled)
+
     fun applySynthFrequencyProfile(
         color: SynthNoiseColor,
         hpfHz: Float,
@@ -378,15 +441,26 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            repository.saveSynthPreset(
-                SynthPreset(
-                    name = trimmed,
-                    noiseColor = s.noiseColor.name,
-                    highPassHz = s.highPassHz,
-                    lowPassHz = s.lowPassHz,
-                    volume = s.volume
+            try {
+                repository.saveSynthPreset(
+                    SynthPreset(
+                        name = trimmed,
+                        noiseColor = s.noiseColor.name,
+                        highPassHz = s.highPassHz,
+                        lowPassHz = s.lowPassHz,
+                        volume = s.volume
+                    )
                 )
-            )
+                _snackbarEvents.tryEmit(
+                    getApplication<Application>().getString(R.string.snackbar_preset_saved, trimmed)
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _snackbarEvents.tryEmit(
+                    getApplication<Application>().getString(R.string.snackbar_preset_save_failed)
+                )
+            }
         }
     }
 
@@ -515,26 +589,37 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun clearRemoteSearchResults() {
+        searchDebounceJob?.cancel()
+        _searchAudioResults.value = emptyList()
+        _isDiscoveringOnline.value = false
+        _statusBannerMessage.value = null
+    }
+
     private suspend fun executeGlobalAudioSearch(term: String, explicitTrigger: Boolean = false) {
         _isDiscoveringOnline.value = true
         _statusBannerMessage.value = null
-        val fetched = try {
-            repository.searchGlobalAudio(term)
+        val result = try {
+            repository.searchGlobalAudioWithStatus(term)
         } catch (e: CancellationException) {
             throw e
         }
         if (!currentCoroutineContext().isActive) return
         if (explicitTrigger || _searchQuery.value.isNotBlank() || _selectedTags.value.isNotEmpty()) {
-            _searchAudioResults.value = fetched
+            _searchAudioResults.value = result.sounds
         }
         _isDiscoveringOnline.value = false
-        _statusBannerMessage.value = if (fetched.isNotEmpty()) {
-            getApplication<Application>().getString(
+        _statusBannerMessage.value = when {
+            result.sounds.isNotEmpty() -> getApplication<Application>().getString(
                 R.string.status_sleep_safe_results,
-                fetched.size
+                result.sounds.size
             )
-        } else {
-            getApplication<Application>().getString(R.string.status_offline_fallback)
+            result.hadNetworkFailure -> getApplication<Application>().getString(
+                R.string.status_offline_fallback
+            )
+            else -> getApplication<Application>().getString(
+                R.string.status_search_no_matches
+            )
         }
     }
 
@@ -546,26 +631,35 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         _selectedVisualScene.value = scene
         _curatedBackdrops.value = CuratedVisualBackdrops.backdropsForScene(scene)
         _currentBackdropIndex.value = 0
+        viewModelScope.launch {
+            preferencesStore.setVisualSceneName(scene.name)
+        }
     }
 
     fun toggleBreathingGuide() {
         val currentlyActive = _breathingGuideEnabled.value || _selectedVisualScene.value == VisualScene.BREATHING
         if (currentlyActive) {
-            _breathingGuideEnabled.value = false
+            setBreathingGuideEnabled(false)
             if (_selectedVisualScene.value == VisualScene.BREATHING) {
                 selectVisualScene(VisualScene.AUTO)
             }
         } else {
-            _breathingGuideEnabled.value = true
+            setBreathingGuideEnabled(true)
         }
     }
 
     fun setBreathingGuideEnabled(enabled: Boolean) {
         _breathingGuideEnabled.value = enabled
+        viewModelScope.launch {
+            preferencesStore.setBreathingGuideEnabled(enabled)
+        }
     }
 
     fun setPhotoBackdropEnabled(enabled: Boolean) {
         _showPhotoBackdrop.value = enabled
+        viewModelScope.launch {
+            preferencesStore.setShowPhotoBackdrop(enabled)
+        }
     }
 
     fun togglePhotoBackdrop() {
@@ -574,7 +668,11 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setVisualIntensity(value: Float) {
         if (!value.isFinite()) return
-        _visualIntensity.value = value.coerceIn(0.15f, 1.0f)
+        val clamped = value.coerceIn(0.15f, 1.0f)
+        _visualIntensity.value = clamped
+        viewModelScope.launch {
+            preferencesStore.setVisualIntensity(clamped)
+        }
     }
 
     fun setOledPureBlack(enabled: Boolean) {
@@ -692,9 +790,11 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                 throw e
             } catch (_: Exception) {
                 repository.invalidateCachedAudio(sound)
-                _statusBannerMessage.value = getApplication<Application>().getString(
-                    R.string.status_could_not_play,
-                    sound.displayName
+                _snackbarEvents.tryEmit(
+                    getApplication<Application>().getString(
+                        R.string.status_could_not_play,
+                        sound.displayName
+                    )
                 )
             } finally {
                 endLoading(listOf(sound.id))
@@ -731,26 +831,53 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playQuickPreset(soundIds: List<String>) {
+        playQuickPresetWithVolumes(soundIds.map { it to null })
+    }
+
+    fun playQuickPresetWithVolumes(tracks: List<Pair<String, Float?>>) {
         mixLaunchJob?.cancel()
         cancelActiveToggleJobs()
-        val targetIds = soundIds.distinct().take(ExoPlayerMixer.MAX_CONCURRENT_SOUNDS)
+        val targetEntries = tracks
+            .distinctBy { it.first }
+            .take(ExoPlayerMixer.MAX_CONCURRENT_SOUNDS)
         mixLaunchJob = viewModelScope.launch {
+            val resolved = targetEntries.map { (id, vol) ->
+                val sound = allSounds.value.find { it.id == id } ?: repository.getSoundById(id)
+                sound?.let {
+                    val configured = if (vol != null && vol.isFinite()) {
+                        it.copy(defaultVolume = vol.coerceIn(0f, 1f))
+                    } else {
+                        it
+                    }
+                    configured
+                }
+            }
+            val found = resolved.filterNotNull()
+            if (found.isEmpty()) {
+                _snackbarEvents.tryEmit(
+                    getApplication<Application>().getString(R.string.snackbar_mix_load_failed)
+                )
+                return@launch
+            }
+            val missingCount = resolved.size - found.size
+            var loadedCount = 0
+            var failedCount = missingCount
+
             playerEngine.stopAll()
-            val pendingIds = targetIds.toMutableSet()
+            val pendingIds = found.map { it.id }.toMutableSet()
             beginLoading(pendingIds)
             try {
-                targetIds.forEach { id ->
-                    val sound = allSounds.value.find { it.id == id } ?: repository.getSoundById(id)
-                    if (sound != null) {
-                        try {
-                            startConfiguredSound(sound)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                        }
+                found.forEach { sound ->
+                    try {
+                        startConfiguredSound(sound)
+                        loadedCount++
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        failedCount++
                     }
-                    if (pendingIds.remove(id)) {
-                        endLoading(listOf(id))
+                    if (pendingIds.remove(sound.id)) {
+                        endLoading(listOf(sound.id))
                     }
                 }
             } finally {
@@ -759,11 +886,39 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                     pendingIds.clear()
                 }
             }
+            emitMixLoadOutcome(loadedCount, failedCount)
         }
+    }
+
+    private fun emitMixLoadOutcome(loadedCount: Int, failedCount: Int) {
+        if (failedCount <= 0) return
+        val message = if (loadedCount == 0) {
+            getApplication<Application>().getString(R.string.snackbar_mix_load_failed)
+        } else {
+            getApplication<Application>().getString(R.string.snackbar_mix_partial_load, loadedCount, failedCount)
+        }
+        _snackbarEvents.tryEmit(message)
     }
 
     fun updateSoundVolume(soundId: String, volume: Float) {
         playerEngine.setSoundVolume(soundId, volume)
+    }
+
+    fun setMasterVolume(volume: Float) {
+        if (!volume.isFinite()) return
+        val clamped = volume.coerceIn(0.0f, 1.0f)
+        playerEngine.setMasterVolume(clamped)
+        viewModelScope.launch {
+            preferencesStore.setUserMasterVolume(clamped)
+        }
+    }
+
+    fun togglePauseResume() {
+        if (isPaused.value) {
+            playerEngine.resumeAll()
+        } else {
+            playerEngine.pauseAll()
+        }
     }
 
     fun stopSound(soundId: String) {
@@ -785,6 +940,25 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSleepTimer(minutes: Int) {
         playerEngine.startSleepTimer(minutes)
+    }
+
+    fun extendSleepTimer(additionalMinutes: Int = 15) {
+        playerEngine.extendSleepTimer(additionalMinutes)
+    }
+
+    fun setTimerFadeOutSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(15, 120)
+        playerEngine.setTimerFadeOutSeconds(clamped)
+        viewModelScope.launch {
+            preferencesStore.setTimerFadeOutSeconds(clamped)
+        }
+    }
+
+    fun setPauseTimerWhenAudioPaused(enabled: Boolean) {
+        playerEngine.setPauseTimerWhenAudioPaused(enabled)
+        viewModelScope.launch {
+            preferencesStore.setPauseTimerWhenAudioPaused(enabled)
+        }
     }
 
     fun cancelSleepTimer() {
@@ -812,9 +986,15 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch {
                 try {
                     repository.saveCustomMix(trimmed, currentActive)
+                    _snackbarEvents.tryEmit(
+                        getApplication<Application>().getString(R.string.snackbar_mix_saved, trimmed)
+                    )
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
+                    _snackbarEvents.tryEmit(
+                        getApplication<Application>().getString(R.string.snackbar_mix_save_failed)
+                    )
                 }
             }
         }
@@ -827,30 +1007,45 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
             .mapIndexed { index, id -> id to rawVolumes.getOrNull(index) }
             .distinctBy { it.first }
             .take(ExoPlayerMixer.MAX_CONCURRENT_SOUNDS)
-        val ids = entries.map { it.first }
 
         mixLaunchJob?.cancel()
         cancelActiveToggleJobs()
         mixLaunchJob = viewModelScope.launch {
+            val resolved = entries.map { (id, parsedVol) ->
+                val sound = allSounds.value.find { it.id == id } ?: repository.getSoundById(id)
+                sound to parsedVol
+            }
+            val found = resolved.mapNotNull { (sound, parsedVol) ->
+                sound?.let { it to parsedVol }
+            }
+            if (found.isEmpty()) {
+                _snackbarEvents.tryEmit(
+                    getApplication<Application>().getString(R.string.snackbar_mix_load_failed)
+                )
+                return@launch
+            }
+            val missingCount = resolved.size - found.size
+            var loadedCount = 0
+            var failedCount = missingCount
+
             playerEngine.stopAll()
-            val pendingIds = ids.toMutableSet()
+            val pendingIds = found.map { it.first.id }.toMutableSet()
             beginLoading(pendingIds)
             try {
-                entries.forEach { (id, parsedVol) ->
-                    val sound = allSounds.value.find { it.id == id } ?: repository.getSoundById(id)
-                    if (sound != null) {
-                        val fallbackVol = sound.defaultVolume.takeIf { it.isFinite() } ?: 0.8f
-                        val vol = (parsedVol?.takeIf { it.isFinite() } ?: fallbackVol).coerceIn(0f, 1f)
-                        val configured = sound.copy(defaultVolume = vol)
-                        try {
-                            startConfiguredSound(configured)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                        }
+                found.forEach { (sound, parsedVol) ->
+                    val fallbackVol = sound.defaultVolume.takeIf { it.isFinite() } ?: 0.8f
+                    val vol = (parsedVol?.takeIf { it.isFinite() } ?: fallbackVol).coerceIn(0f, 1f)
+                    val configured = sound.copy(defaultVolume = vol)
+                    try {
+                        startConfiguredSound(configured)
+                        loadedCount++
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        failedCount++
                     }
-                    if (pendingIds.remove(id)) {
-                        endLoading(listOf(id))
+                    if (pendingIds.remove(sound.id)) {
+                        endLoading(listOf(sound.id))
                     }
                 }
             } finally {
@@ -859,6 +1054,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                     pendingIds.clear()
                 }
             }
+            emitMixLoadOutcome(loadedCount, failedCount)
         }
     }
 
@@ -893,8 +1089,8 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                 repository.initializeCatalog()
                 succeeded = true
             } catch (_: Exception) {
-                _statusBannerMessage.value = getApplication<Application>().getString(
-                    R.string.status_cache_reset_error
+                _snackbarEvents.tryEmit(
+                    getApplication<Application>().getString(R.string.status_cache_reset_error)
                 )
             } finally {
                 onComplete?.invoke(succeeded)

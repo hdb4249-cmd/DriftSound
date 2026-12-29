@@ -53,6 +53,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -81,8 +82,8 @@ import com.brgvlabs.driftsound.ads.StudioPassPolicy
 import com.brgvlabs.driftsound.data.repository.SleepAudioQualityFilter
 import com.brgvlabs.driftsound.ui.components.ActiveMixerBar
 import com.brgvlabs.driftsound.ui.components.AmbientVisualizerCanvas
-import com.brgvlabs.driftsound.ui.components.CartoonMoonMascot
 import com.brgvlabs.driftsound.ui.components.CategoryChipRow
+import com.brgvlabs.driftsound.ui.components.CrescentMoonEmblem
 import com.brgvlabs.driftsound.ui.components.SleepTimerDialog
 import com.brgvlabs.driftsound.ui.components.SoundCard
 import com.brgvlabs.driftsound.ui.components.VisualScene
@@ -90,7 +91,7 @@ import com.brgvlabs.driftsound.ui.viewmodel.SoundViewModel
 
 private data class QuickBedtimePreset(
     @StringRes val titleRes: Int,
-    val soundIds: List<String>
+    val tracks: List<Pair<String, Float>>
 )
 
 @Composable
@@ -107,7 +108,10 @@ fun HomeScreen(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedTags by viewModel.selectedTags.collectAsStateWithLifecycle()
     val filteredSounds by viewModel.filteredSounds.collectAsStateWithLifecycle()
+    val remoteSearchResultCount by viewModel.remoteSearchResultCount.collectAsStateWithLifecycle()
     val activeMix by viewModel.activeMix.collectAsStateWithLifecycle()
+    val isPaused by viewModel.isPaused.collectAsStateWithLifecycle()
+    val isTransientlyPaused by viewModel.isTransientlyPaused.collectAsStateWithLifecycle()
     val customMixes by viewModel.customMixes.collectAsStateWithLifecycle()
     val synthState by viewModel.synthState.collectAsStateWithLifecycle()
     val loadingIds by viewModel.loadingSoundIds.collectAsStateWithLifecycle()
@@ -119,17 +123,36 @@ fun HomeScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
 
     var showTimerDialog by remember { mutableStateOf(false) }
+    var showTagFilters by remember { mutableStateOf(false) }
 
     val anyActiveCount = activeMix.size + if (synthState.isPlaying) 1 else 0
 
     val quickPresets = remember {
         listOf(
-            QuickBedtimePreset(R.string.home_preset_piano_rain, listOf("inst_slow_piano", "ambient_gentle_rain")),
-            QuickBedtimePreset(R.string.home_preset_harp_ocean, listOf("inst_celestial_harp", "ambient_ocean_waves")),
-            QuickBedtimePreset(R.string.home_preset_rainy_cabin, listOf("ambient_gentle_rain", "ambient_campfire_crackline")),
-            QuickBedtimePreset(R.string.home_preset_deep_drift, listOf("dsp_pink_noise", "ambient_ocean_waves")),
-            QuickBedtimePreset(R.string.home_preset_night_storm, listOf("ambient_distant_thunder", "ambient_gentle_rain", "ambient_forest_wind")),
-            QuickBedtimePreset(R.string.home_preset_sleeper_train, listOf("ambient_night_train", "dsp_brown_noise"))
+            QuickBedtimePreset(
+                R.string.home_preset_piano_rain,
+                listOf("inst_slow_piano" to 0.82f, "ambient_gentle_rain" to 0.42f)
+            ),
+            QuickBedtimePreset(
+                R.string.home_preset_harp_ocean,
+                listOf("inst_celestial_harp" to 0.80f, "ambient_ocean_waves" to 0.48f)
+            ),
+            QuickBedtimePreset(
+                R.string.home_preset_rainy_cabin,
+                listOf("ambient_gentle_rain" to 0.58f, "ambient_campfire_crackline" to 0.52f)
+            ),
+            QuickBedtimePreset(
+                R.string.home_preset_deep_drift,
+                listOf("dsp_pink_noise" to 0.55f, "ambient_ocean_waves" to 0.48f)
+            ),
+            QuickBedtimePreset(
+                R.string.home_preset_night_storm,
+                listOf("ambient_distant_thunder" to 0.48f, "ambient_gentle_rain" to 0.65f, "ambient_forest_wind" to 0.35f)
+            ),
+            QuickBedtimePreset(
+                R.string.home_preset_sleeper_train,
+                listOf("ambient_night_train" to 0.68f, "dsp_brown_noise" to 0.42f)
+            )
         )
     }
 
@@ -148,6 +171,9 @@ fun HomeScreen(
                 onSaveMixClicked = { name -> viewModel.saveCurrentMix(name) },
                 isSynthPlaying = synthState.isPlaying,
                 synthLabel = stringResource(R.string.label_synth_named, synthState.noiseColor.label),
+                isPaused = isPaused,
+                isTransientlyPaused = isTransientlyPaused,
+                onTogglePauseResume = { viewModel.togglePauseResume() },
                 isStudioPassActive = isStudioPassActive,
                 savedMixCount = customMixes.size,
                 onRequestStudioPass = onRequestStudioPass
@@ -168,15 +194,15 @@ fun HomeScreen(
                     .fillMaxSize()
                     .padding(horizontal = 16.dp)
             ) {
-                // Header Banner with Live Visual Effects
+                // Header Banner with Live Visual Effects (compact for faster sound grid access above the fold)
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column {
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(152.dp)
-                                .clip(RoundedCornerShape(24.dp))
+                                .height(118.dp)
+                                .clip(RoundedCornerShape(22.dp))
                                 .clickable { onOpenVisuals() },
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                         ) {
@@ -193,7 +219,7 @@ fun HomeScreen(
                                         .background(
                                             Brush.verticalGradient(
                                                 colors = listOf(
-                                                    Color.Black.copy(alpha = 0.42f),
+                                                    Color.Black.copy(alpha = 0.44f),
                                                     MaterialTheme.colorScheme.background.copy(alpha = 0.92f)
                                                 )
                                             )
@@ -205,6 +231,7 @@ fun HomeScreen(
                                         scene = VisualScene.AUTO,
                                         intensity = 0.72f,
                                         isSynthPlaying = synthState.isPlaying,
+                                        isPaused = isPaused,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -213,7 +240,7 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
                                         .fillMaxWidth()
-                                        .padding(12.dp)
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
                                         .horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
                                     verticalAlignment = Alignment.CenterVertically
@@ -225,14 +252,14 @@ fun HomeScreen(
                                         modifier = Modifier.testTag("open_stats_pill")
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.BarChart,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.secondary,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(15.dp)
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
@@ -254,14 +281,14 @@ fun HomeScreen(
                                         modifier = Modifier.testTag("open_night_display_pill")
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Brightness4,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(15.dp)
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(
@@ -283,16 +310,16 @@ fun HomeScreen(
                                         modifier = Modifier.testTag("open_visuals_pill")
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.AutoAwesome,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(15.dp)
                                             )
-                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
                                             Text(
                                                 text = stringResource(R.string.nav_visuals),
                                                 style = MaterialTheme.typography.labelMedium,
@@ -310,7 +337,7 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .align(Alignment.BottomStart)
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -327,26 +354,29 @@ fun HomeScreen(
                                                 pluralStringResource(R.plurals.home_subtitle_playing, anyActiveCount, anyActiveCount)
                                             },
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
 
-                                    CartoonMoonMascot(
+                                    CrescentMoonEmblem(
                                         isAudioPlaying = anyActiveCount > 0,
+                                        isPaused = isPaused,
                                         modifier = Modifier
-                                            .size(60.dp)
+                                            .size(48.dp)
                                             .testTag("home_cartoon_moon")
                                     )
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         if (onRequestStudioPass != null) {
                             Surface(
                                 onClick = { onRequestStudioPass {} },
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 color = if (isStudioPassActive) {
                                     MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
                                 } else {
@@ -354,13 +384,12 @@ fun HomeScreen(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .minimumInteractiveComponentSize()
                                     .testTag("home_studio_pass_pill")
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
@@ -376,9 +405,9 @@ fun HomeScreen(
                                             } else {
                                                 MaterialTheme.colorScheme.primary
                                             },
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
-                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = if (isStudioPassActive) {
                                                 stringResource(
@@ -388,7 +417,7 @@ fun HomeScreen(
                                             } else {
                                                 stringResource(R.string.studio_pass_home_pill_locked)
                                             },
-                                            style = MaterialTheme.typography.labelLarge,
+                                            style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
@@ -409,10 +438,10 @@ fun HomeScreen(
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                         }
 
-                        // Search Bar + Wikimedia Global Discover Action
+                        // Search Bar + Tags Toggle + Global Discover Action
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -453,7 +482,7 @@ fun HomeScreen(
                                     .testTag("search_bar_input")
                             )
 
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
 
                             Surface(
                                 onClick = {
@@ -464,17 +493,17 @@ fun HomeScreen(
                                 shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.primaryContainer,
                                 modifier = Modifier
-                                    .height(54.dp)
+                                    .height(52.dp)
                                     .testTag("discover_global_button")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    modifier = Modifier.padding(horizontal = 11.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     if (isDiscoveringOnline) {
                                         CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(17.dp),
                                             strokeWidth = 2.dp,
                                             color = MaterialTheme.colorScheme.primary
                                         )
@@ -483,7 +512,7 @@ fun HomeScreen(
                                             imageVector = Icons.Default.Public,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(17.dp)
                                         )
                                     }
                                     Text(
@@ -526,55 +555,110 @@ fun HomeScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        // Category Chips (Favorites right after All, auto-scrolling LazyRow)
+                        CategoryChipRow(
+                            categories = categories,
+                            selectedCategory = selectedCategory,
+                            onCategorySelected = { viewModel.selectCategory(it) }
+                        )
 
-                        // Interactive Tag Search Row (Natural, Instrumental, Slow Piano, etc.)
+                        // Quick Bedtime Mixes Strip + collapsible Tags toggle
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                                .horizontalScroll(rememberScrollState())
+                                .padding(bottom = 2.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Tag,
-                                contentDescription = stringResource(R.string.cd_filter_by_tags),
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(16.dp)
+                            val tagsExpanded = showTagFilters || searchQuery.isNotBlank() || selectedTags.isNotEmpty()
+                            FilterChip(
+                                selected = tagsExpanded,
+                                onClick = { showTagFilters = !showTagFilters },
+                                label = {
+                                    Text(
+                                        text = if (selectedTags.isEmpty()) {
+                                            stringResource(R.string.home_tags_toggle)
+                                        } else {
+                                            stringResource(R.string.home_tags_active_count, selectedTags.size)
+                                        }
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Tag,
+                                        contentDescription = stringResource(R.string.cd_filter_by_tags),
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.testTag("toggle_tags_chip")
                             )
-                            SleepAudioQualityFilter.ALL_TAGS.forEach { tag ->
-                                val isSelected = tag.id in selectedTags
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { viewModel.toggleSearchTag(tag.id) },
-                                    label = {
-                                        Text(
-                                            text = tag.label,
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        containerColor = MaterialTheme.colorScheme.surface
-                                    ),
-                                    modifier = Modifier.testTag("tag_chip_${tag.id}")
-                                )
-                            }
-                            if (selectedTags.isNotEmpty()) {
+
+                            quickPresets.forEach { preset ->
+                                val presetTitle = stringResource(preset.titleRes)
                                 AssistChip(
-                                    onClick = { viewModel.clearSearchTags() },
-                                    label = { Text(stringResource(R.string.home_clear_tags)) },
+                                    onClick = { viewModel.playQuickPresetWithVolumes(preset.tracks) },
+                                    label = { Text(presetTitle) },
                                     leadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Default.Clear,
+                                            imageVector = Icons.Default.PlayArrow,
                                             contentDescription = null,
-                                            modifier = Modifier.size(15.dp)
+                                            modifier = Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.primary
                                         )
                                     },
-                                    modifier = Modifier.testTag("clear_tags_chip")
+                                    colors = AssistChipDefaults.assistChipColors(
+                                        containerColor = MaterialTheme.colorScheme.surface
+                                    )
                                 )
+                            }
+                        }
+
+                        // Expandable Tag Search Row (shown when Search/Tags are active or toggled open)
+                        if (showTagFilters || searchQuery.isNotBlank() || selectedTags.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SleepAudioQualityFilter.ALL_TAGS.forEach { tag ->
+                                    val isSelected = tag.id in selectedTags
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = { viewModel.toggleSearchTag(tag.id) },
+                                        label = {
+                                            Text(
+                                                text = tag.label,
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            containerColor = MaterialTheme.colorScheme.surface
+                                        ),
+                                        modifier = Modifier.testTag("tag_chip_${tag.id}")
+                                    )
+                                }
+                                if (selectedTags.isNotEmpty()) {
+                                    AssistChip(
+                                        onClick = { viewModel.clearSearchTags() },
+                                        label = { Text(stringResource(R.string.home_clear_tags)) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Clear,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("clear_tags_chip")
+                                    )
+                                }
                             }
                         }
 
@@ -602,42 +686,33 @@ fun HomeScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        // Category Chips
-                        CategoryChipRow(
-                            categories = categories,
-                            selectedCategory = selectedCategory,
-                            onCategorySelected = { viewModel.selectCategory(it) }
-                        )
-
-                        // Quick Bedtime Mixes Strip (Free for all)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(bottom = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            quickPresets.forEach { preset ->
-                                val presetTitle = stringResource(preset.titleRes)
-                                AssistChip(
-                                    onClick = { viewModel.playQuickPreset(preset.soundIds) },
-                                    label = { Text(presetTitle) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.PlayArrow,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    },
-                                    colors = AssistChipDefaults.assistChipColors(
-                                        containerColor = MaterialTheme.colorScheme.surface
-                                    )
+                        } else if (remoteSearchResultCount > 0) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f))
+                                    .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
+                                    .testTag("remote_results_banner"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.home_remote_results_chip, remoteSearchResultCount),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                TextButton(
+                                    onClick = { viewModel.clearRemoteSearchResults() },
+                                    modifier = Modifier.testTag("clear_remote_results_button")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.action_clear_results),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
                             }
                         }
                     }
@@ -719,6 +794,7 @@ fun HomeScreen(
                         SoundCard(
                             sound = sound,
                             isPlaying = isPlaying,
+                            isPaused = isPaused,
                             isLoading = loadingIds.contains(sound.id),
                             currentVolume = volume,
                             onTogglePlay = { viewModel.toggleSoundPlayback(sound) },
@@ -740,7 +816,8 @@ fun HomeScreen(
             showSleepModeOption = true,
             onEnterSleepMode = { viewModel.setSleepModeActive(true) },
             isStudioPassActive = isStudioPassActive,
-            onRequestStudioPass = onRequestStudioPass
+            onRequestStudioPass = onRequestStudioPass,
+            onExtendTimer = { mins -> viewModel.extendSleepTimer(mins) }
         )
     }
 }

@@ -109,10 +109,12 @@ fun SynthScreen(
     val synthState by viewModel.synthState.collectAsStateWithLifecycle()
     val savedPresets by viewModel.synthPresets.collectAsStateWithLifecycle()
     val timerSecondsLeft by viewModel.timerRemainingSeconds.collectAsStateWithLifecycle()
+    val isPaused by viewModel.isPaused.collectAsStateWithLifecycle()
     val isStudioPassActive by viewModel.isStudioPassActive.collectAsStateWithLifecycle()
 
     var showSaveDialog by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
+    var pendingDeletePreset by remember { mutableStateOf<SynthPreset?>(null) }
 
     val builtInProfiles = remember {
         listOf(
@@ -164,7 +166,7 @@ fun SynthScreen(
                             )
                             if (synthState.isPlaying) {
                                 Spacer(modifier = Modifier.width(8.dp))
-                                MiniWaveformBadge(color = accentColor)
+                                MiniWaveformBadge(color = accentColor, isPaused = isPaused)
                             }
                         }
                     }
@@ -481,6 +483,30 @@ fun SynthScreen(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.synth_wave_lfo_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = stringResource(R.string.synth_wave_lfo_subtitle),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            androidx.compose.material3.Switch(
+                                checked = synthState.waveLfoEnabled,
+                                onCheckedChange = { viewModel.setSynthWaveLfoEnabled(it) },
+                                modifier = Modifier.testTag("synth_wave_lfo_switch")
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End
                         ) {
                             val isSaveLocked = !StudioPassPolicy.canSaveAdditionalSlot(savedPresets.size, isStudioPassActive)
@@ -564,8 +590,49 @@ fun SynthScreen(
                     SavedSynthPresetCard(
                         preset = preset,
                         onApply = { viewModel.applyCustomSynthPreset(preset) },
-                        onDelete = { viewModel.deleteCustomSynthPreset(preset.id) }
+                        onDelete = { pendingDeletePreset = preset }
                     )
+                }
+            }
+        }
+    }
+
+    pendingDeletePreset?.let { presetToDelete ->
+        Dialog(onDismissRequest = { pendingDeletePreset = null }) {
+            EyeCareDialogCard(shape = RoundedCornerShape(20.dp)) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(
+                        text = stringResource(R.string.dialog_delete_synth_preset_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.dialog_delete_synth_preset_body, presetToDelete.name),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = { pendingDeletePreset = null }) {
+                            Text(stringResource(R.string.action_cancel))
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                viewModel.deleteCustomSynthPreset(presetToDelete.id)
+                                pendingDeletePreset = null
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error
+                            )
+                        ) {
+                            Text(stringResource(R.string.action_delete))
+                        }
+                    }
                 }
             }
         }
@@ -635,7 +702,8 @@ fun SynthScreen(
             showSleepModeOption = true,
             onEnterSleepMode = { viewModel.setSleepModeActive(true) },
             isStudioPassActive = isStudioPassActive,
-            onRequestStudioPass = onRequestStudioPass
+            onRequestStudioPass = onRequestStudioPass,
+            onExtendTimer = { mins -> viewModel.extendSleepTimer(mins) }
         )
     }
 }

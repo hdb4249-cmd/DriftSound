@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Stop
@@ -33,6 +34,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -70,11 +72,18 @@ fun MixerScreen(
     modifier: Modifier = Modifier
 ) {
     val activeMix by viewModel.activeMix.collectAsStateWithLifecycle()
+    val allSounds by viewModel.allSounds.collectAsStateWithLifecycle()
+    val isPaused by viewModel.isPaused.collectAsStateWithLifecycle()
+    val isTransientlyPaused by viewModel.isTransientlyPaused.collectAsStateWithLifecycle()
     val synthState by viewModel.synthState.collectAsStateWithLifecycle()
     val customMixes by viewModel.customMixes.collectAsStateWithLifecycle()
     val isStudioPassActive by viewModel.isStudioPassActive.collectAsStateWithLifecycle()
     var showSaveDialog by remember { mutableStateOf(false) }
+    var pendingDeleteMix by remember { mutableStateOf<CustomMix?>(null) }
 
+    val soundNamesById = remember(allSounds) {
+        allSounds.associate { it.id to it.displayName }
+    }
     val totalActiveCount = activeMix.size + if (synthState.isPlaying) 1 else 0
 
     Scaffold(
@@ -170,31 +179,65 @@ fun MixerScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (synthState.isPlaying) {
-                                    stringResource(R.string.mixer_playing_count, totalActiveCount)
-                                } else {
-                                    stringResource(R.string.mixer_playing_of_max, activeMix.size)
-                                },
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (synthState.isPlaying) {
+                                        stringResource(R.string.mixer_playing_count, totalActiveCount)
+                                    } else {
+                                        stringResource(R.string.mixer_playing_of_max, activeMix.size)
+                                    },
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                if (totalActiveCount > 0 && isPaused) {
+                                    Text(
+                                        text = stringResource(
+                                            if (isTransientlyPaused) R.string.label_paused_focus
+                                            else R.string.label_paused_user
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                }
+                            }
 
                             if (totalActiveCount > 0) {
-                                Button(
-                                    onClick = { viewModel.stopAllPlayback() },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.error
-                                    ),
-                                    shape = RoundedCornerShape(12.dp)
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Stop,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(stringResource(R.string.action_stop_all))
+                                    OutlinedButton(
+                                        onClick = { viewModel.togglePauseResume() },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.testTag("mixer_pause_resume_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            stringResource(
+                                                if (isPaused) R.string.action_resume else R.string.action_pause
+                                            )
+                                        )
+                                    }
+                                    Button(
+                                        onClick = { viewModel.stopAllPlayback() },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.error
+                                        ),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Stop,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(stringResource(R.string.action_stop_all))
+                                    }
                                 }
                             }
                         }
@@ -422,8 +465,9 @@ fun MixerScreen(
                 items(customMixes, key = { it.id }) { mix ->
                     CustomMixItemCard(
                         mix = mix,
+                        soundNamesById = soundNamesById,
                         onPlayMix = { viewModel.playCustomMix(mix) },
-                        onDeleteMix = { viewModel.deleteCustomMix(mix.id) }
+                        onDeleteMix = { pendingDeleteMix = mix }
                     )
                 }
             }
@@ -445,6 +489,14 @@ fun MixerScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
+                    if (synthState.isPlaying) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.dialog_save_mix_synth_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedTextField(
                         value = mixNameText,
@@ -478,17 +530,63 @@ fun MixerScreen(
             }
         }
     }
+
+    pendingDeleteMix?.let { mixToDelete ->
+        Dialog(onDismissRequest = { pendingDeleteMix = null }) {
+            EyeCareDialogCard(shape = RoundedCornerShape(20.dp)) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(
+                        text = stringResource(R.string.dialog_delete_mix_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.dialog_delete_mix_body, mixToDelete.name),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = { pendingDeleteMix = null }) {
+                            Text(stringResource(R.string.action_cancel))
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                viewModel.deleteCustomMix(mixToDelete.id)
+                                pendingDeleteMix = null
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error
+                            )
+                        ) {
+                            Text(stringResource(R.string.action_delete))
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
 fun CustomMixItemCard(
     mix: CustomMix,
+    soundNamesById: Map<String, String> = emptyMap(),
     onPlayMix: () -> Unit,
     onDeleteMix: () -> Unit
 ) {
-    val soundCount = remember(mix.soundIdsCsv) {
-        SoundRepositoryImpl.decodeCustomMixIds(mix.soundIdsCsv).size
+    val decodedIds = remember(mix.soundIdsCsv) {
+        SoundRepositoryImpl.decodeCustomMixIds(mix.soundIdsCsv).distinct()
     }
+    val resolvedNames = remember(decodedIds, soundNamesById) {
+        decodedIds.mapNotNull { id -> soundNamesById[id] }
+    }
+    val missingCount = (decodedIds.size - resolvedNames.size).coerceAtLeast(0)
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -508,10 +606,23 @@ fun CustomMixItemCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = stringResource(R.string.mixer_combined_sounds, soundCount),
+                    text = if (resolvedNames.isNotEmpty()) {
+                        resolvedNames.joinToString(" • ")
+                    } else {
+                        stringResource(R.string.mixer_combined_sounds, decodedIds.size)
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
+                if (missingCount > 0 && soundNamesById.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.mixer_missing_sounds_hint, missingCount),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {

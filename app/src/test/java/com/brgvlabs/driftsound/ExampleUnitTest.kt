@@ -12,6 +12,7 @@ import com.brgvlabs.driftsound.dsp.BiquadFilter
 import com.brgvlabs.driftsound.dsp.DspNoiseProcessor
 import com.brgvlabs.driftsound.dsp.NoiseGenerator
 import com.brgvlabs.driftsound.dsp.NoiseType
+import com.brgvlabs.driftsound.dsp.StereoDspNoiseProcessor
 import com.brgvlabs.driftsound.dsp.SynthNoiseColor
 import com.brgvlabs.driftsound.ui.components.BREATH_CYCLE_SEC
 import com.brgvlabs.driftsound.ui.components.BreathingPhase
@@ -283,17 +284,28 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `resolveNoiseType maps all 6 instrumental soundscapes accurately`() {
+    fun `resolveNoiseType maps all 10 instrumental and new soundscapes accurately`() {
         assertEquals(NoiseType.PIANO_SLEEP, NoiseGenerator.resolveNoiseTypeForSoundId("inst_slow_piano", "Instrumental"))
         assertEquals(NoiseType.GUITAR_SLEEP, NoiseGenerator.resolveNoiseTypeForSoundId("inst_acoustic_guitar", "Instrumental"))
         assertEquals(NoiseType.HARP_SLEEP, NoiseGenerator.resolveNoiseTypeForSoundId("inst_celestial_harp", "Instrumental"))
         assertEquals(NoiseType.CELLO_SLEEP, NoiseGenerator.resolveNoiseTypeForSoundId("inst_deep_cello", "Instrumental"))
         assertEquals(NoiseType.FLUTE_SLEEP, NoiseGenerator.resolveNoiseTypeForSoundId("inst_bamboo_flute", "Instrumental"))
         assertEquals(NoiseType.SINGING_BOWLS, NoiseGenerator.resolveNoiseTypeForSoundId("inst_singing_bowls", "Instrumental"))
+        assertEquals(NoiseType.MUSIC_BOX, NoiseGenerator.resolveNoiseTypeForSoundId("inst_music_box", "Instrumental"))
+        assertEquals(NoiseType.KALIMBA, NoiseGenerator.resolveNoiseTypeForSoundId("inst_kalimba", "Instrumental"))
+        assertEquals(NoiseType.AMBIENT_PAD, NoiseGenerator.resolveNoiseTypeForSoundId("inst_warm_ambient_pad", "Instrumental"))
+        assertEquals(NoiseType.WIND_CHIMES, NoiseGenerator.resolveNoiseTypeForSoundId("inst_wind_chimes", "Instrumental"))
+
+        assertEquals(NoiseType.HEAVY_RAIN_TENT, NoiseGenerator.resolveNoiseTypeForSoundId("ambient_heavy_rain_tent", "Rain"))
+        assertEquals(NoiseType.BABBLING_BROOK, NoiseGenerator.resolveNoiseTypeForSoundId("ambient_babbling_brook", "Water"))
+        assertEquals(NoiseType.CAT_PURR, NoiseGenerator.resolveNoiseTypeForSoundId("ambient_cat_purr", "Ambient"))
+        assertEquals(NoiseType.AIRPLANE_CABIN, NoiseGenerator.resolveNoiseTypeForSoundId("ambient_airplane_cabin", "Ambient"))
+        assertEquals(NoiseType.VINYL_CRACKLE, NoiseGenerator.resolveNoiseTypeForSoundId("ambient_vinyl_crackle", "Ambient"))
+        assertEquals(NoiseType.DELTA_BINAURAL, NoiseGenerator.resolveNoiseTypeForSoundId("binaural_delta_sleep", "Binaural"))
 
         val instrumentalCount = SoundRepositoryImpl.CORE_SOUNDS.count { it.category == "Instrumental" }
-        assertEquals(6, instrumentalCount)
-        assertEquals(18, SoundRepositoryImpl.CORE_SOUNDS.size)
+        assertEquals(10, instrumentalCount)
+        assertEquals(28, SoundRepositoryImpl.CORE_SOUNDS.size)
     }
 
     @Test
@@ -379,14 +391,18 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun `all 18 stereo soundscapes render cleanly with zero NaN, DC offset, clipping, or harsh clicks`() {
+    fun `all 28 stereo soundscapes render cleanly with zero NaN, DC offset, clipping, or harsh clicks`() {
         val instrumentalTypes = setOf(
             NoiseType.PIANO_SLEEP,
             NoiseType.GUITAR_SLEEP,
             NoiseType.HARP_SLEEP,
             NoiseType.CELLO_SLEEP,
             NoiseType.FLUTE_SLEEP,
-            NoiseType.SINGING_BOWLS
+            NoiseType.SINGING_BOWLS,
+            NoiseType.MUSIC_BOX,
+            NoiseType.KALIMBA,
+            NoiseType.AMBIENT_PAD,
+            NoiseType.WIND_CHIMES
         )
 
         for (type in NoiseType.entries) {
@@ -883,5 +899,32 @@ class ExampleUnitTest {
         assertTrue("Expected non-negative merged duration without overflow", mergedSeconds > 0L)
         val summary = SleepStatsCalculator.buildWeeklySummary(listOf(hugeSession), referenceNowMillis = now)
         assertTrue("Expected non-negative weekly totalSeconds without overflow", summary.totalSeconds > 0L)
+    }
+
+    @Test
+    fun `stereo dsp noise processor produces decorrelated bounded stereo output with wave LFO`() {
+        val processor = StereoDspNoiseProcessor()
+        val left = FloatArray(1024)
+        val right = FloatArray(1024)
+        var diffSum = 0.0
+        repeat(6) {
+            processor.processStereoBlock(
+                leftOut = left,
+                rightOut = right,
+                color = SynthNoiseColor.PINK,
+                targetHpfHz = 60f,
+                targetLpfHz = 2800f,
+                targetGain = 0.75f,
+                waveLfoEnabled = true
+            )
+            for (i in left.indices) {
+                assertTrue("Left sample must be finite", left[i].isFinite())
+                assertTrue("Right sample must be finite", right[i].isFinite())
+                assertTrue("Left sample must be bounded", left[i] in -1.0f..1.0f)
+                assertTrue("Right sample must be bounded", right[i] in -1.0f..1.0f)
+                diffSum += kotlin.math.abs(left[i] - right[i])
+            }
+        }
+        assertTrue("Stereo channels must be decorrelated (diffSum=$diffSum)", diffSum > 1.0)
     }
 }

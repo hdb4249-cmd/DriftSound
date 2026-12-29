@@ -335,4 +335,54 @@
     <string name="settings_privacy_policy_subtitle">View DriftSound data and ad disclosures</string>
     <string name="settings_privacy_policy_missing">Privacy Policy URL is not configured in this build yet.</string>
     <string name="settings_privacy_error">Could not open privacy options right now. Please try again later.</string>
+
+    <!-- Pause / Resume, Mix & Feedback Improvements -->
+    <string name="action_resume">Resume</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_clear_cache_confirm">Clear &amp; Stop</string>
+    <string name="label_paused">Paused</string>
+    <string name="label_paused_focus">Paused for another app • Tap Resume</string>
+    <string name="label_paused_user">Paused • Tap Resume</string>
+    <string name="label_volume_short">Vol</string>
+    <string name="dialog_save_mix_synth_note">DSP Noise Synth settings are saved separately on the Synth tab.</string>
+    <string name="dialog_delete_mix_title">Delete Saved Mix?</string>
+    <string name="dialog_delete_mix_body">Remove \"%1$s\" from your saved mixes?</string>
+    <string name="dialog_delete_synth_preset_title">Delete Synth Preset?</string>
+    <string name="dialog_delete_synth_preset_body">Remove \"%1$s\" from your saved frequency presets?</string>
+    <string name="dialog_clear_cache_title">Clear Audio Cache?</string>
+    <string name="dialog_clear_cache_body">This deletes cached audio files and synthesized loops to free storage. Saved mix entries remain, but downloads will be re-fetched when played.</string>
+    <string name="dialog_clear_cache_body_playing">This will stop your currently playing audio and delete cached files and synthesized loops to free storage. Saved mix entries remain.</string>
+    <string name="mixer_missing_sounds_hint">%1$d saved sound(s) unavailable locally</string>
+    <string name="status_search_no_matches">No matching sleep-safe tracks found — try another keyword or tag</string>
+    <string name="home_remote_results_chip">Showing %1$d online results</string>
+    <string name="action_clear_results">Clear</string>
+    <string name="snackbar_mix_saved">Saved mix \"%1$s\"</string>
+    <string name="snackbar_mix_save_failed">Could not save mix. Please try again.</string>
+    <string name="snackbar_preset_saved">Saved preset \"%1$s\"</string>
+    <string name="snackbar_preset_save_failed">Could not save preset. Please try again.</string>
+    <string name="snackbar_mix_load_failed">Could not load this mix — check your connection or try another preset.</string>
+    <string name="snackbar_mix_partial_load">Loaded %1$d sound(s); %2$d unavailable.</string>
+
+    <!-- DSP Synth LFO, Timer Ergonomics, Visual Scenes & Home/Card Polish -->
+    <string name="synth_wave_lfo_title">Gentle Wave LFO</string>
+    <string name="synth_wave_lfo_subtitle">Slow stereo breathing sweep (~8s cycle)</string>
+    <string name="settings_timer_card_title">Sleep Timer</string>
+    <string name="settings_timer_fade_label">Fade-out duration before stopping</string>
+    <string name="settings_pause_timer_title">Pause timer when audio pauses</string>
+    <string name="settings_pause_timer_subtitle">Freeze countdown while playback is paused</string>
+    <string name="sleep_timer_extend_15m">+15 minutes</string>
+    <string name="sleep_timer_plus_15m_short">+15m</string>
+    <string name="visual_scene_instrumental">Candlelight Glow</string>
+    <string name="visual_scene_train">Night Train</string>
+    <string name="visual_scene_city">City Bokeh</string>
+    <string name="visual_scene_fan">Soft Breeze</string>
+    <string name="cd_remove_from_mix">Remove from mix</string>
+    <string name="cd_offline_ready">Ready offline</string>
+    <string name="home_tags_toggle">Tags</string>
+    <string name="home_tags_active_count">Tags (%1$d)</string>
+    <string name="mini_player_open_mixer">Open Mixer</string>
+    <plurals name="mini_player_playing_count">
+        <item quantity="one">%1$d active</item>
+        <item quantity="other">%1$d active</item>
+    </plurals>
 </resources>

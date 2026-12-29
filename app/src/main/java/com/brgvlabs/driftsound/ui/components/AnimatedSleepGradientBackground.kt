@@ -65,6 +65,7 @@ fun AnimatedSleepGradientBackground(
     oledPureBlack: Boolean,
     gradientTheme: SleepGradientTheme,
     isAudioActive: Boolean,
+    isPaused: Boolean = false,
     intensityMultiplier: Float = 1.0f,
     drawBaseBackground: Boolean = true,
     modifier: Modifier = Modifier
@@ -81,8 +82,9 @@ fun AnimatedSleepGradientBackground(
     var phaseSeconds by remember { mutableFloatStateOf(0f) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(lifecycleOwner) {
-        var accumulatedSeconds = 0f
+    LaunchedEffect(lifecycleOwner, isPaused) {
+        if (isPaused) return@LaunchedEffect
+        var accumulatedSeconds = phaseSeconds
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var lastNanos = -1L
             while (true) {
@@ -94,7 +96,7 @@ fun AnimatedSleepGradientBackground(
                     }
                     lastNanos = nanos
                 }
-                delay(40L)
+                delay(48L)
             }
         }
     }
@@ -110,60 +112,51 @@ fun AnimatedSleepGradientBackground(
 
         // Very slow breathing cycle (~24 seconds) for calm sleep induction
         val breathe = 0.85f + 0.15f * sin(phaseSeconds * 0.26f)
-        val audioBoost = if (isAudioActive) 1.18f else 0.92f
+        val audioBoost = if (isAudioActive && !isPaused) 1.18f else 0.90f
         val alphaScale = (breathe * audioBoost * intensityMultiplier).coerceIn(0.15f, 1.0f)
 
-        val orb1Center = Offset(
-            x = w * (0.28f + 0.18f * sin(phaseSeconds * 0.14f)),
-            y = h * (0.20f + 0.12f * cos(phaseSeconds * 0.11f))
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    palette.orb1.copy(alpha = 0.36f * alphaScale),
-                    palette.orb1.copy(alpha = 0.10f * alphaScale),
-                    Color.Transparent
-                ),
-                center = orb1Center,
-                radius = w * 0.85f
+        // Layered soft circles mimic radial falloff with zero per-frame Shader allocations
+        fun drawSoftOrb(center: Offset, radius: Float, color: Color, peakAlpha: Float) {
+            val steps = 5
+            for (s in steps downTo 1) {
+                val frac = s.toFloat() / steps.toFloat()
+                val ringAlpha = (peakAlpha / steps.toFloat()) * (1.35f - frac * 0.55f)
+                drawCircle(
+                    color = color.copy(alpha = (ringAlpha * alphaScale).coerceIn(0f, 0.42f)),
+                    radius = radius * frac,
+                    center = center
+                )
+            }
+        }
+
+        drawSoftOrb(
+            center = Offset(
+                x = w * (0.28f + 0.18f * sin(phaseSeconds * 0.14f)),
+                y = h * (0.20f + 0.12f * cos(phaseSeconds * 0.11f))
             ),
             radius = w * 0.85f,
-            center = orb1Center
+            color = palette.orb1,
+            peakAlpha = 0.36f
         )
 
-        val orb2Center = Offset(
-            x = w * (0.76f + 0.16f * cos(phaseSeconds * 0.12f)),
-            y = h * (0.55f + 0.15f * sin(phaseSeconds * 0.09f))
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    palette.orb2.copy(alpha = 0.30f * alphaScale),
-                    palette.orb2.copy(alpha = 0.08f * alphaScale),
-                    Color.Transparent
-                ),
-                center = orb2Center,
-                radius = w * 0.78f
+        drawSoftOrb(
+            center = Offset(
+                x = w * (0.76f + 0.16f * cos(phaseSeconds * 0.12f)),
+                y = h * (0.55f + 0.15f * sin(phaseSeconds * 0.09f))
             ),
             radius = w * 0.78f,
-            center = orb2Center
+            color = palette.orb2,
+            peakAlpha = 0.30f
         )
 
-        val orb3Center = Offset(
-            x = w * (0.35f + 0.22f * cos(phaseSeconds * 0.08f)),
-            y = h * (0.86f + 0.08f * sin(phaseSeconds * 0.15f))
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    palette.orb3.copy(alpha = 0.32f * alphaScale),
-                    Color.Transparent
-                ),
-                center = orb3Center,
-                radius = w * 0.70f
+        drawSoftOrb(
+            center = Offset(
+                x = w * (0.35f + 0.22f * cos(phaseSeconds * 0.08f)),
+                y = h * (0.86f + 0.08f * sin(phaseSeconds * 0.15f))
             ),
             radius = w * 0.70f,
-            center = orb3Center
+            color = palette.orb3,
+            peakAlpha = 0.32f
         )
     }
 }

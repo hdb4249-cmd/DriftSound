@@ -25,10 +25,10 @@ object SleepAudioQualityFilter {
             id = "natural",
             label = "Natural",
             onlineQuery = "natural rain forest ocean nature ambient",
-            matchCategories = setOf("Rain", "Ocean", "Forest", "Thunder", "Campfire", "Night Crickets"),
+            matchCategories = setOf("Rain", "Ocean", "Water", "Forest", "Thunder", "Campfire", "Night Crickets"),
             matchKeywords = setOf(
-                "natural", "nature", "forest", "rain", "ocean", "waves", "wave",
-                "birds", "wind", "water", "stream", "river", "crickets", "woods", "waterfall", "thunder"
+                "natural", "nature", "forest", "rain", "tent", "ocean", "waves", "wave",
+                "birds", "wind", "water", "stream", "river", "brook", "crickets", "woods", "waterfall", "thunder"
             )
         ),
         SleepSearchTag(
@@ -39,7 +39,8 @@ object SleepAudioQualityFilter {
             matchKeywords = setOf(
                 "instrumental", "piano", "guitar", "harp", "cello", "flute",
                 "violin", "strings", "acoustic", "bowl", "bowls", "nocturne",
-                "classical", "solo", "lullaby", "adagio", "largo"
+                "classical", "solo", "lullaby", "adagio", "largo", "kalimba",
+                "music box", "chimes", "chime", "pad"
             )
         ),
         SleepSearchTag(
@@ -47,34 +48,34 @@ object SleepAudioQualityFilter {
             label = "Slow Piano",
             onlineQuery = "slow solo sleep piano nocturne lullaby",
             matchCategories = emptySet(),
-            matchKeywords = setOf("piano", "nocturne", "lullaby", "keys", "felt", "satie", "debussy", "chopin")
+            matchKeywords = setOf("piano", "nocturne", "lullaby", "keys", "felt", "satie", "debussy", "chopin", "music box")
         ),
         SleepSearchTag(
             id = "guitar_harp",
             label = "Guitar & Harp",
             onlineQuery = "slow acoustic guitar harp sleep instrumental",
             matchCategories = emptySet(),
-            matchKeywords = setOf("guitar", "harp", "acoustic", "plucked", "strings", "lute")
+            matchKeywords = setOf("guitar", "harp", "acoustic", "plucked", "strings", "lute", "kalimba")
         ),
         SleepSearchTag(
             id = "flute_bowls",
             label = "Flute & Bowls",
             onlineQuery = "bamboo flute tibetan singing bowls zen sleep",
             matchCategories = emptySet(),
-            matchKeywords = setOf("flute", "bamboo", "bowl", "bowls", "tibetan", "singing", "zen", "meditation", "cello")
+            matchKeywords = setOf("flute", "bamboo", "bowl", "bowls", "tibetan", "singing", "zen", "meditation", "cello", "chimes")
         ),
         SleepSearchTag(
             id = "rain_storm",
             label = "Rain & Storm",
             onlineQuery = "gentle rain distant thunder sleep ambience",
             matchCategories = setOf("Rain", "Thunder"),
-            matchKeywords = setOf("rain", "drizzle", "storm", "thunder", "downpour", "raindrop")
+            matchKeywords = setOf("rain", "drizzle", "storm", "thunder", "downpour", "raindrop", "tent")
         ),
         SleepSearchTag(
             id = "ocean_water",
             label = "Ocean & Water",
             onlineQuery = "calm ocean waves flowing stream water sleep",
-            matchCategories = setOf("Ocean"),
+            matchCategories = setOf("Ocean", "Water"),
             matchKeywords = setOf("ocean", "wave", "waves", "sea", "surf", "water", "stream", "river", "brook")
         ),
         SleepSearchTag(
@@ -89,16 +90,17 @@ object SleepAudioQualityFilter {
             label = "Warm Fire",
             onlineQuery = "cozy campfire fireplace crackling hearth sleep",
             matchCategories = setOf("Campfire"),
-            matchKeywords = setOf("campfire", "fire", "fireplace", "hearth", "crackle", "ember")
+            matchKeywords = setOf("campfire", "fire", "fireplace", "hearth", "crackle", "ember", "vinyl")
         ),
         SleepSearchTag(
             id = "deep_sleep",
             label = "Deep Sleep",
             onlineQuery = "deep sleep ambient drone delta calm meditation",
-            matchCategories = setOf("White Noise", "Pink Noise", "Brown Noise", "Sleep Music", "Fan", "Train"),
+            matchCategories = setOf("White Noise", "Pink Noise", "Brown Noise", "Sleep Music", "Fan", "Train", "Ambient", "Binaural"),
             matchKeywords = setOf(
                 "sleep", "ambient", "drone", "calm", "deep", "binaural", "noise",
-                "meditation", "delta", "dream", "relax", "relaxation", "soothing", "tranquil"
+                "meditation", "delta", "dream", "relax", "relaxation", "soothing", "tranquil",
+                "purr", "cabin", "airplane", "vinyl", "pad"
             )
         ),
         SleepSearchTag(

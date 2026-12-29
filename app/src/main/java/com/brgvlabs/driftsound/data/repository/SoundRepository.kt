@@ -28,6 +28,11 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
+data class GlobalSearchResult(
+    val sounds: List<SoundEntity>,
+    val hadNetworkFailure: Boolean
+)
+
 interface SoundRepository {
     fun getAllSounds(): Flow<List<SoundEntity>>
     fun getSoundsByCategory(category: String): Flow<List<SoundEntity>>
@@ -39,6 +44,8 @@ interface SoundRepository {
     suspend fun getSoundById(id: String): SoundEntity?
     suspend fun fetchCuratedSuggestions(): List<SoundEntity>
     suspend fun searchGlobalAudio(query: String): List<SoundEntity>
+    suspend fun searchGlobalAudioWithStatus(query: String): GlobalSearchResult =
+        GlobalSearchResult(sounds = searchGlobalAudio(query), hadNetworkFailure = false)
     suspend fun fetchGlobalAmbientSounds(query: String): List<SoundEntity>
     suspend fun saveSound(sound: SoundEntity)
     suspend fun toggleFavorite(sound: SoundEntity)
@@ -214,7 +221,9 @@ class SoundRepositoryImpl(
                 "nocturne" in lowercaseText || "classical" in lowercaseText ||
                 "bowl" in lowercaseText || "tibetan" in lowercaseText ||
                 "acoustic" in lowercaseText || "lullaby" in lowercaseText ||
-                "adagio" in lowercaseText || "largo" in lowercaseText
+                "adagio" in lowercaseText || "largo" in lowercaseText ||
+                "kalimba" in lowercaseText || "music box" in lowercaseText ||
+                "chime" in lowercaseText
         }
 
         internal fun inferCategory(title: String, metadata: String, source: String): String {
@@ -222,7 +231,9 @@ class SoundRepositoryImpl(
             return when {
                 source == "radiobrowser" -> "Live Radio"
                 isInstrumentalText(text) -> "Instrumental"
-                "rain" in text || "drizzle" in text -> "Rain"
+                "delta" in text || "binaural" in text -> "Binaural"
+                "rain" in text || "drizzle" in text || "tent" in text -> "Rain"
+                "brook" in text || "stream" in text || "river" in text || "waterfall" in text -> "Water"
                 "ocean" in text || "wave" in text || "sea" in text || "surf" in text -> "Ocean"
                 "thunder" in text || "storm" in text -> "Thunder"
                 "forest" in text || "wind" in text || "woods" in text || "bird" in text -> "Forest"
@@ -230,6 +241,7 @@ class SoundRepositoryImpl(
                 "cricket" in text || "frog" in text -> "Night Crickets"
                 "train" in text || "rail" in text -> "Train"
                 "fan" in text -> "Fan"
+                "purr" in text || "airplane" in text || "cabin" in text || "vinyl" in text -> "Ambient"
                 "city" in text || "traffic" in text || "street" in text -> "City Ambience"
                 "white" in text -> "White Noise"
                 "pink" in text -> "Pink Noise"
@@ -239,7 +251,7 @@ class SoundRepositoryImpl(
         }
 
         val CORE_SOUNDS: List<SoundEntity> = listOf(
-            // --- Slow Soothing Instrumental Sleep Music (6 built-in 32s stereo tracks) ---
+            // --- Slow Soothing Instrumental Sleep Music (10 built-in 32s stereo tracks) ---
             SoundEntity(
                 id = "inst_slow_piano",
                 displayName = "Slow Night Piano",
@@ -300,7 +312,47 @@ class SoundRepositoryImpl(
                 attributionRequired = false,
                 attributionText = "Warm harmonic Tibetan singing bowls • instrumental meditation zen sleep"
             ),
-            // --- Natural Soundscapes & Colored Noise (12 built-in 32s stereo tracks) ---
+            SoundEntity(
+                id = "inst_music_box",
+                displayName = "Music Box Lullaby",
+                category = "Instrumental",
+                source = "generated",
+                iconName = "music_note",
+                license = "Stereo Instrumental • 32s Loop",
+                attributionRequired = false,
+                attributionText = "Delicate celesta music box chimes • instrumental lullaby sleep calm"
+            ),
+            SoundEntity(
+                id = "inst_kalimba",
+                displayName = "Soft Kalimba",
+                category = "Instrumental",
+                source = "generated",
+                iconName = "music_note",
+                license = "Stereo Instrumental • 32s Loop",
+                attributionRequired = false,
+                attributionText = "Warm hollow wooden thumb piano • instrumental peaceful sleep"
+            ),
+            SoundEntity(
+                id = "inst_warm_ambient_pad",
+                displayName = "Warm Ambient Pad",
+                category = "Instrumental",
+                source = "generated",
+                iconName = "spa",
+                license = "Stereo Instrumental • 32s Loop",
+                attributionRequired = false,
+                attributionText = "Slow drifting harmonic synth pad • instrumental deep sleep calm"
+            ),
+            SoundEntity(
+                id = "inst_wind_chimes",
+                displayName = "Soft Wind Chimes",
+                category = "Instrumental",
+                source = "generated",
+                iconName = "music_note",
+                license = "Stereo Instrumental • 32s Loop",
+                attributionRequired = false,
+                attributionText = "Gentle pentatonic porch wind chimes • instrumental breeze zen calm"
+            ),
+            // --- Natural Soundscapes, Cozy Beds & Colored Noise (18 built-in 32s stereo tracks) ---
             SoundEntity(
                 id = "dsp_white_noise",
                 displayName = "Pure White Noise",
@@ -340,6 +392,26 @@ class SoundRepositoryImpl(
                 license = "Stereo Soundscape • 32s Loop",
                 attributionRequired = false,
                 attributionText = "Natural steady rainfall • rain nature water soothing sleep"
+            ),
+            SoundEntity(
+                id = "ambient_heavy_rain_tent",
+                displayName = "Rain on Tent",
+                category = "Rain",
+                source = "generated",
+                iconName = "water_drop",
+                license = "Stereo Soundscape • 32s Loop",
+                attributionRequired = false,
+                attributionText = "Cozy rain tapping on canvas tent • storm nature sleep shelter"
+            ),
+            SoundEntity(
+                id = "ambient_babbling_brook",
+                displayName = "Babbling Brook",
+                category = "Water",
+                source = "generated",
+                iconName = "water",
+                license = "Stereo Soundscape • 32s Loop",
+                attributionRequired = false,
+                attributionText = "Gentle forest stream and bubbles • water river brook nature calm"
             ),
             SoundEntity(
                 id = "ambient_ocean_waves",
@@ -420,6 +492,46 @@ class SoundRepositoryImpl(
                 license = "Stereo Soundscape • 32s Loop",
                 attributionRequired = false,
                 attributionText = "Gentle sleeper train rail rhythm • deep sleep calm"
+            ),
+            SoundEntity(
+                id = "ambient_cat_purr",
+                displayName = "Cozy Cat Purr",
+                category = "Ambient",
+                source = "generated",
+                iconName = "pets",
+                license = "Stereo Soundscape • 32s Loop",
+                attributionRequired = false,
+                attributionText = "Warm rhythmic breathing cat purr • cozy ambient deep sleep"
+            ),
+            SoundEntity(
+                id = "ambient_airplane_cabin",
+                displayName = "Airplane Cabin Hum",
+                category = "Ambient",
+                source = "generated",
+                iconName = "flight",
+                license = "Stereo Soundscape • 32s Loop",
+                attributionRequired = false,
+                attributionText = "Smooth pressurized jet cabin hum • ambient focus masking sleep"
+            ),
+            SoundEntity(
+                id = "ambient_vinyl_crackle",
+                displayName = "Soft Vinyl Crackle",
+                category = "Ambient",
+                source = "generated",
+                iconName = "album",
+                license = "Stereo Soundscape • 32s Loop",
+                attributionRequired = false,
+                attributionText = "Warm nostalgic vinyl dust crackle • cozy ambient hearth calm"
+            ),
+            SoundEntity(
+                id = "binaural_delta_sleep",
+                displayName = "Delta Sleep Drone (Headphones)",
+                category = "Binaural",
+                source = "generated",
+                iconName = "headphones",
+                license = "Stereo Binaural • 32s Loop",
+                attributionRequired = false,
+                attributionText = "2 Hz delta binaural carrier in warm pink air • headphones recommended"
             )
         ).sortedWith(
             compareBy<SoundEntity> { if (it.category == "Instrumental") 0 else 1 }
@@ -546,14 +658,18 @@ class SoundRepositoryImpl(
      *
      * Short 30-second previews and upbeat/pop/vocal songs are strictly excluded.
      */
-    override suspend fun searchGlobalAudio(query: String): List<SoundEntity> = withContext(Dispatchers.IO) {
+    override suspend fun searchGlobalAudio(query: String): List<SoundEntity> =
+        searchGlobalAudioWithStatus(query).sounds
+
+    override suspend fun searchGlobalAudioWithStatus(query: String): GlobalSearchResult = withContext(Dispatchers.IO) {
         val rawTerm = query.trim().ifEmpty { "soothing sleep piano nature" }
         val sleepQuery = SleepAudioQualityFilter.enrichSleepSearchQuery(rawTerm)
+        val failedSources = java.util.concurrent.atomic.AtomicInteger(0)
         coroutineScope {
-            val archiveTask = async { fetchInternetArchiveAudio(sleepQuery, maxItems = 8) }
-            val openverseTask = async { fetchOpenverseAudio(sleepQuery, limit = 18) }
-            val radioTask = async { fetchRadioBrowserStations(rawTerm, limit = 12) }
-            val wikiTask = async { fetchWikimediaAudio(sleepQuery, limit = 12) }
+            val archiveTask = async { fetchInternetArchiveAudio(sleepQuery, maxItems = 8) { failedSources.incrementAndGet() } }
+            val openverseTask = async { fetchOpenverseAudio(sleepQuery, limit = 18) { failedSources.incrementAndGet() } }
+            val radioTask = async { fetchRadioBrowserStations(rawTerm, limit = 12) { failedSources.incrementAndGet() } }
+            val wikiTask = async { fetchWikimediaAudio(sleepQuery, limit = 12) { failedSources.incrementAndGet() } }
 
             val combined = archiveTask.await() +
                 openverseTask.await() +
@@ -589,7 +705,7 @@ class SoundRepositoryImpl(
             }
 
             // Rank calmest, longest, sleep-safe tracks to the top
-            deduped.sortedByDescending { sound ->
+            val sorted = deduped.sortedByDescending { sound ->
                 val isLive = sound.source == "radiobrowser"
                 val parsedDur = extractDurationFromLicense(sound.license)
                 SleepAudioQualityFilter.soothingRelevanceScore(
@@ -600,13 +716,21 @@ class SoundRepositoryImpl(
                     isLiveStream = isLive
                 )
             }
+            GlobalSearchResult(
+                sounds = sorted,
+                hadNetworkFailure = sorted.isEmpty() && failedSources.get() >= 4
+            )
         }
     }
 
     override suspend fun fetchGlobalAmbientSounds(query: String): List<SoundEntity> =
         searchGlobalAudio(query)
 
-    private suspend fun fetchWikimediaAudio(query: String, limit: Int): List<SoundEntity> {
+    private suspend fun fetchWikimediaAudio(
+        query: String,
+        limit: Int,
+        onNetworkFailure: (() -> Unit)? = null
+    ): List<SoundEntity> {
         return try {
             val response = AudioNetworkClient.service.searchAudioFiles(
                 search = "filetype:audio $query",
@@ -687,11 +811,16 @@ class SoundRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            onNetworkFailure?.invoke()
             emptyList()
         }
     }
 
-    private suspend fun fetchOpenverseAudio(query: String, limit: Int): List<SoundEntity> {
+    private suspend fun fetchOpenverseAudio(
+        query: String,
+        limit: Int,
+        onNetworkFailure: (() -> Unit)? = null
+    ): List<SoundEntity> {
         return try {
             val response = AudioNetworkClient.openverseService.searchAudio(
                 query = query,
@@ -749,11 +878,16 @@ class SoundRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            onNetworkFailure?.invoke()
             emptyList()
         }
     }
 
-    private suspend fun fetchInternetArchiveAudio(query: String, maxItems: Int): List<SoundEntity> {
+    private suspend fun fetchInternetArchiveAudio(
+        query: String,
+        maxItems: Int,
+        onNetworkFailure: (() -> Unit)? = null
+    ): List<SoundEntity> {
         return try {
             val sanitized = sanitizeLuceneQuery(query)
             val lucene = "mediatype:audio AND (format:\"VBR MP3\" OR format:\"Ogg Vorbis\") AND ($sanitized)"
@@ -838,11 +972,16 @@ class SoundRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            onNetworkFailure?.invoke()
             emptyList()
         }
     }
 
-    private suspend fun fetchRadioBrowserStations(query: String, limit: Int): List<SoundEntity> {
+    private suspend fun fetchRadioBrowserStations(
+        query: String,
+        limit: Int,
+        onNetworkFailure: (() -> Unit)? = null
+    ): List<SoundEntity> {
         return try {
             val lowerQuery = query.lowercase(Locale.ROOT)
             val sleepTag = when {
@@ -856,12 +995,14 @@ class SoundRepositoryImpl(
             }
 
             var stations: List<com.brgvlabs.driftsound.data.network.RadioStationDto> = emptyList()
+            var anyMirrorSucceeded = false
             for (mirrorService in AudioNetworkClient.radioBrowserServices) {
                 val mirrorResult = try {
                     val byTag = mirrorService.searchStations(
                         tag = sleepTag,
                         limit = limit
                     )
+                    anyMirrorSucceeded = true
                     val byName = if (query.isNotBlank() && !query.equals(sleepTag, ignoreCase = true)) {
                         try {
                             mirrorService.searchStations(
@@ -886,6 +1027,9 @@ class SoundRepositoryImpl(
                     stations = mirrorResult
                     break
                 }
+            }
+            if (!anyMirrorSucceeded) {
+                onNetworkFailure?.invoke()
             }
 
             stations.mapNotNull { station ->
@@ -938,6 +1082,7 @@ class SoundRepositoryImpl(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            onNetworkFailure?.invoke()
             emptyList()
         }
     }

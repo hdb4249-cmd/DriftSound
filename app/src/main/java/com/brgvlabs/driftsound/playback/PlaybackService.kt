@@ -30,6 +30,9 @@ object PlaybackControlBus {
 
     @Volatile
     var onResumeRequested: (() -> Unit)? = null
+
+    @Volatile
+    var onPauseRequested: (() -> Unit)? = null
 }
 
 @OptIn(UnstableApi::class)
@@ -244,6 +247,9 @@ class PlaybackService : MediaSessionService() {
             },
             onResumeRequested = {
                 PlaybackControlBus.onResumeRequested?.invoke()
+            },
+            onPauseRequested = {
+                PlaybackControlBus.onPauseRequested?.invoke()
             }
         )
         sessionPlayer = player
@@ -314,15 +320,17 @@ class PlaybackService : MediaSessionService() {
             } else if (intentEpoch < stateEpoch.get()) {
                 // Stale start intent superseded by a later Stop or Play transition;
                 // mark stopping and clear runningInstance so a concurrent update cannot
-                // hijack this dying instance while a newer queued start can still restore it.
+                // hijack this dying instance, and only tear down foreground state if no
+                // newer start intent is already queued behind this one.
                 isStopping = true
                 if (runningInstance === this) {
                     runningInstance = null
                 }
-                releaseWakeLock()
-                sessionPlayer?.clearMixState()
-                stopForegroundCompat()
-                stopSelfResult(startId)
+                if (stopSelfResult(startId)) {
+                    releaseWakeLock()
+                    sessionPlayer?.clearMixState()
+                    stopForegroundCompat()
+                }
             } else {
                 isStopping = false
                 runningInstance = this

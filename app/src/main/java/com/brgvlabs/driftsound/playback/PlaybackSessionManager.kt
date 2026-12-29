@@ -30,7 +30,8 @@ data class SynthUiState(
     val noiseColor: SynthNoiseColor = SynthNoiseColor.PINK,
     val highPassHz: Float = 60f,
     val lowPassHz: Float = 2800f,
-    val volume: Float = 0.75f
+    val volume: Float = 0.75f,
+    val waveLfoEnabled: Boolean = false
 )
 
 private class ActiveSessionMeta(
@@ -382,6 +383,13 @@ class PlaybackSessionManager private constructor(appContext: Context) {
         }
     }
 
+    fun setSynthWaveLfoEnabled(enabled: Boolean) {
+        _synthState.value = _synthState.value.copy(waveLfoEnabled = enabled)
+        if (synthCreated) {
+            noiseSynthesizer.waveLfoEnabled = enabled
+        }
+    }
+
     fun applySynthFrequencyProfile(
         color: SynthNoiseColor,
         hpfHz: Float,
@@ -427,6 +435,7 @@ class PlaybackSessionManager private constructor(appContext: Context) {
         noiseSynthesizer.highPassHz = state.highPassHz
         noiseSynthesizer.lowPassHz = state.lowPassHz
         noiseSynthesizer.volume = state.volume
+        noiseSynthesizer.waveLfoEnabled = state.waveLfoEnabled
         noiseSynthesizer.masterFadeMultiplier = playerEngine.masterFadeMultiplier.value
     }
 

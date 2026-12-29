@@ -107,11 +107,14 @@ fun VisualsScreen(
     val backdrops by viewModel.curatedBackdrops.collectAsStateWithLifecycle()
     val backdropIndex by viewModel.currentBackdropIndex.collectAsStateWithLifecycle()
     val timerSecondsLeft by viewModel.timerRemainingSeconds.collectAsStateWithLifecycle()
+    val isPaused by viewModel.isPaused.collectAsStateWithLifecycle()
     val isStudioPassActive by viewModel.isStudioPassActive.collectAsStateWithLifecycle()
 
     var showTimerDialog by remember { mutableStateOf(false) }
     var isTuningExpanded by remember { mutableStateOf(false) }
 
+    val effectiveShowPhotoBackdrop = showPhotoBackdrop &&
+        !StudioPassPolicy.isPhotoBackdropLocked(isStudioPassActive)
     val currentBackdrop = backdrops.getOrNull(backdropIndex) ?: CuratedVisualBackdrops.AURORA_LAKE
     val canCyclePhotos = backdrops.size > 1
     val anyAudioActive = activeMix.isNotEmpty() || synthState.isPlaying
@@ -124,7 +127,7 @@ fun VisualsScreen(
             .testTag("visuals_screen")
     ) {
         // High-resolution scene-matched photography with instant, flicker-free direct crossfade
-        if (showPhotoBackdrop) {
+        if (effectiveShowPhotoBackdrop) {
             Crossfade(
                 targetState = currentBackdrop,
                 animationSpec = tween(durationMillis = 550),
@@ -153,11 +156,17 @@ fun VisualsScreen(
             )
         }
 
+        val effectiveGradientTheme = if (StudioPassPolicy.isThemeLocked(appearance.gradientTheme, isStudioPassActive)) {
+            com.brgvlabs.driftsound.data.preferences.SleepGradientTheme.MIDNIGHT_AURORA
+        } else {
+            appearance.gradientTheme
+        }
         AnimatedSleepGradientBackground(
-            enabled = appearance.animatedGradientEnabled && !showPhotoBackdrop,
+            enabled = appearance.animatedGradientEnabled && !effectiveShowPhotoBackdrop,
             oledPureBlack = appearance.oledPureBlack,
-            gradientTheme = appearance.gradientTheme,
+            gradientTheme = effectiveGradientTheme,
             isAudioActive = anyAudioActive,
+            isPaused = isPaused,
             intensityMultiplier = 0.62f,
             drawBaseBackground = false,
             modifier = Modifier.fillMaxSize()
@@ -169,6 +178,7 @@ fun VisualsScreen(
             scene = selectedScene,
             intensity = visualIntensity,
             isSynthPlaying = synthState.isPlaying,
+            isPaused = isPaused,
             showBreathingGuide = breathingGuideEnabled,
             modifier = Modifier.fillMaxSize()
         )
@@ -240,7 +250,7 @@ fun VisualsScreen(
                             BackgroundModeOption(
                                 label = stringResource(R.string.visuals_mode_dark),
                                 icon = Icons.Default.DarkMode,
-                                selected = !showPhotoBackdrop,
+                                selected = !effectiveShowPhotoBackdrop,
                                 onClick = { viewModel.setPhotoBackdropEnabled(false) },
                                 testTag = "background_mode_dark"
                             )
@@ -248,7 +258,7 @@ fun VisualsScreen(
                             BackgroundModeOption(
                                 label = stringResource(R.string.visuals_mode_photo),
                                 icon = if (isPhotoLocked) Icons.Default.Lock else Icons.Default.PhotoLibrary,
-                                selected = showPhotoBackdrop,
+                                selected = effectiveShowPhotoBackdrop,
                                 onClick = {
                                     if (isPhotoLocked && onRequestStudioPass != null) {
                                         onRequestStudioPass { viewModel.setPhotoBackdropEnabled(true) }
@@ -334,7 +344,7 @@ fun VisualsScreen(
 
                 // Photo Caption Bar (shows Next Photo button ONLY in Auto Mix where all 8 stunning photos rotate)
                 AnimatedVisibility(
-                    visible = showPhotoBackdrop,
+                    visible = effectiveShowPhotoBackdrop,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
@@ -415,7 +425,7 @@ fun VisualsScreen(
                     enter = fadeIn(),
                     exit = fadeOut()
                 ) {
-                    CenteredBreathingGuideOverlay()
+                    CenteredBreathingGuideOverlay(isPaused = isPaused)
                 }
             }
 
@@ -728,7 +738,8 @@ fun VisualsScreen(
             showSleepModeOption = true,
             onEnterSleepMode = { viewModel.setSleepModeActive(true) },
             isStudioPassActive = isStudioPassActive,
-            onRequestStudioPass = onRequestStudioPass
+            onRequestStudioPass = onRequestStudioPass,
+            onExtendTimer = { mins -> viewModel.extendSleepTimer(mins) }
         )
     }
 }

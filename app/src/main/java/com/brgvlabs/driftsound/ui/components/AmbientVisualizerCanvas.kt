@@ -62,6 +62,7 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 enum class VisualScene(@param:StringRes val labelResId: Int, val searchQuery: String) {
@@ -73,7 +74,11 @@ enum class VisualScene(@param:StringRes val labelResId: Int, val searchQuery: St
     THUNDER(R.string.visual_scene_thunder, "midnight storm clouds"),
     CAMPFIRE(R.string.visual_scene_campfire, "woodland campfire embers"),
     FOREST(R.string.visual_scene_forest, "firefly misty pine woods"),
-    AURORA(R.string.visual_scene_aurora, "aurora borealis mountain lake")
+    AURORA(R.string.visual_scene_aurora, "aurora borealis mountain lake"),
+    INSTRUMENTAL(R.string.visual_scene_instrumental, "candlelight piano stars"),
+    TRAIN(R.string.visual_scene_train, "night train window lights"),
+    CITY(R.string.visual_scene_city, "rainy midnight city lights"),
+    FAN(R.string.visual_scene_fan, "calm night wind breeze")
 }
 
 data class CuratedVisualBackdrop(
@@ -145,6 +150,31 @@ object CuratedVisualBackdrops {
         LAVENDER_NEBULA
     )
 
+    val INSTRUMENTAL_GLOW = CuratedVisualBackdrop(
+        id = "instrumental_glow",
+        title = "Candlelight Glow",
+        drawableResId = R.drawable.img_scene_breathing_nebula_1797017564146,
+        scene = VisualScene.INSTRUMENTAL
+    )
+    val NIGHT_TRAIN = CuratedVisualBackdrop(
+        id = "night_train",
+        title = "Night Train Horizon",
+        drawableResId = R.drawable.img_scene_starry_night_1797017492003,
+        scene = VisualScene.TRAIN
+    )
+    val CITY_BOKEH = CuratedVisualBackdrop(
+        id = "city_bokeh",
+        title = "Rainy City Bokeh",
+        drawableResId = R.drawable.img_scene_night_rain_1797017555146,
+        scene = VisualScene.CITY
+    )
+    val SOFT_BREEZE = CuratedVisualBackdrop(
+        id = "soft_breeze",
+        title = "Soft Night Breeze",
+        drawableResId = R.drawable.img_hero_banner_1784793495825,
+        scene = VisualScene.FAN
+    )
+
     fun backdropsForScene(scene: VisualScene): List<CuratedVisualBackdrop> = when (scene) {
         VisualScene.AUTO -> autoMixGallery
         VisualScene.AURORA -> listOf(AURORA_LAKE)
@@ -155,6 +185,10 @@ object CuratedVisualBackdrops {
         VisualScene.OCEAN -> listOf(MOONLIT_OCEAN)
         VisualScene.THUNDER -> listOf(MIDNIGHT_STORM)
         VisualScene.BREATHING -> listOf(LAVENDER_NEBULA)
+        VisualScene.INSTRUMENTAL -> listOf(INSTRUMENTAL_GLOW)
+        VisualScene.TRAIN -> listOf(NIGHT_TRAIN)
+        VisualScene.CITY -> listOf(CITY_BOKEH)
+        VisualScene.FAN -> listOf(SOFT_BREEZE)
     }
 }
 
@@ -231,18 +265,20 @@ private fun breathingAccentColor(phase: BreathingPhase): Color = when (phase) {
  */
 @Composable
 fun BreathingCuePill(
+    isPaused: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var syncedCycleSec by remember { mutableFloatStateOf(0f) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(lifecycleOwner) {
+    LaunchedEffect(lifecycleOwner, isPaused) {
+        if (isPaused) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 withFrameNanos { frameNanos ->
                     syncedCycleSec = ((frameNanos / 1_000_000_000.0) % BREATH_CYCLE_SEC).toFloat()
                 }
-                delay(50L)
+                delay(120L)
             }
         }
     }
@@ -291,18 +327,20 @@ fun BreathingCuePill(
  */
 @Composable
 fun CenteredBreathingGuideOverlay(
+    isPaused: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var syncedCycleSec by remember { mutableFloatStateOf(0f) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(lifecycleOwner) {
+    LaunchedEffect(lifecycleOwner, isPaused) {
+        if (isPaused) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 withFrameNanos { frameNanos ->
                     syncedCycleSec = ((frameNanos / 1_000_000_000.0) % BREATH_CYCLE_SEC).toFloat()
                 }
-                delay(50L)
+                delay(120L)
             }
         }
     }
@@ -360,12 +398,36 @@ private data class ParticleSeed(
     val phase: Float
 )
 
+/**
+ * Draws a soft radial falloff using stacked translucent circles to avoid per-frame Shader allocations.
+ */
+private fun DrawScope.drawLayeredGlow(
+    center: Offset,
+    radius: Float,
+    color: Color,
+    peakAlpha: Float,
+    layers: Int = 4
+) {
+    if (peakAlpha <= 0.004f || radius <= 0.5f) return
+    val stepAlpha = peakAlpha / layers.toFloat()
+    for (i in layers downTo 1) {
+        val frac = i.toFloat() / layers.toFloat()
+        val weight = 1.35f - frac * 0.55f
+        drawCircle(
+            color = color.copy(alpha = (stepAlpha * weight).coerceIn(0f, 0.9f)),
+            radius = radius * frac,
+            center = center
+        )
+    }
+}
+
 @Composable
 fun AmbientVisualizerCanvas(
     activeMix: Map<String, ActiveSoundState>,
     scene: VisualScene = VisualScene.AUTO,
     intensity: Float = 0.85f,
     isSynthPlaying: Boolean = false,
+    isPaused: Boolean = false,
     showBreathingGuide: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -374,8 +436,9 @@ fun AmbientVisualizerCanvas(
     val lifecycleOwner = LocalLifecycleOwner.current
     val reusableAuroraPath = remember { Path() }
 
-    LaunchedEffect(lifecycleOwner) {
-        var accumulatedSec = 0f
+    LaunchedEffect(lifecycleOwner, isPaused) {
+        if (isPaused) return@LaunchedEffect
+        var accumulatedSec = timeSeconds
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var lastNanos = -1L
             while (true) {
@@ -412,24 +475,37 @@ fun AmbientVisualizerCanvas(
             val baseScene = if (isSynthPlaying) VisualScene.AURORA else VisualScene.SLEEPY_MOON
             listOf(baseScene to 0.90f)
         } else {
-            activeMix.values.map { state ->
+            val grouped = activeMix.values.map { state ->
                 val cat = state.sound.category
                 val mapped = when {
                     cat.equals("Rain", true) -> VisualScene.RAIN
-                    cat.equals("Ocean", true) -> VisualScene.OCEAN
+                    cat.equals("Ocean", true) || cat.equals("Water", true) -> VisualScene.OCEAN
                     cat.equals("Thunder", true) -> VisualScene.THUNDER
                     cat.equals("Campfire", true) -> VisualScene.CAMPFIRE
                     cat.equals("Forest", true) || cat.equals("Night Crickets", true) -> VisualScene.FOREST
-                    cat.contains("Noise", true) -> VisualScene.AURORA
+                    cat.equals("Instrumental", true) -> VisualScene.INSTRUMENTAL
+                    cat.equals("Train", true) -> VisualScene.TRAIN
+                    cat.equals("City Ambience", true) -> VisualScene.CITY
+                    cat.equals("Fan", true) -> VisualScene.FAN
+                    cat.contains("Noise", true) || cat.equals("Ambient", true) || cat.equals("Binaural", true) -> VisualScene.AURORA
                     else -> VisualScene.SLEEPY_MOON
                 }
                 mapped to state.volume.coerceIn(0.35f, 1.0f)
             }.groupBy { it.first }
                 .map { (k, v) -> k to v.maxOf { it.second } }
+
+            // Avoid drawing double rain streaks when Thunder already renders storm rainfall
+            val hasThunder = grouped.any { it.first == VisualScene.THUNDER }
+            if (hasThunder) grouped.filterNot { it.first == VisualScene.RAIN } else grouped
         }
     }
 
-    val audioMotionBoost = if (activeMix.isNotEmpty() || isSynthPlaying) 1.12f else 0.92f
+    val audioMotionBoost = if ((activeMix.isNotEmpty() || isSynthPlaying) && !isPaused) 1.12f else 0.92f
+    val multiLayerNorm = if (resolvedLayers.size > 1) {
+        1f / sqrt(resolvedLayers.size.toFloat())
+    } else {
+        1f
+    }
 
     Canvas(modifier = modifier) {
         val w = size.width
@@ -442,7 +518,7 @@ fun AmbientVisualizerCanvas(
         var drewBreathingScene = false
 
         resolvedLayers.forEach { (layerScene, weight) ->
-            val alphaScale = (weight * clampedIntensity).coerceIn(0.22f, 1.0f)
+            val alphaScale = (weight * clampedIntensity * multiLayerNorm).coerceIn(0.18f, 1.0f)
             when (layerScene) {
                 VisualScene.BREATHING -> {
                     drewBreathingScene = true
@@ -462,6 +538,10 @@ fun AmbientVisualizerCanvas(
                 VisualScene.THUNDER -> drawAtmosphericStormScene(w, h, t, particles, alphaScale)
                 VisualScene.CAMPFIRE -> drawCampfireEmbersScene(w, h, t, particles, alphaScale)
                 VisualScene.FOREST -> drawFireflyWoodsScene(w, h, t, particles, alphaScale)
+                VisualScene.INSTRUMENTAL -> drawInstrumentalBokehScene(w, h, t, particles, alphaScale)
+                VisualScene.TRAIN -> drawNightTrainScene(w, h, t, particles, alphaScale)
+                VisualScene.CITY -> drawCityRainBokehScene(w, h, t, particles, alphaScale)
+                VisualScene.FAN -> drawFanWindRibbonsScene(w, h, t, alphaScale, reusableAuroraPath)
                 VisualScene.AURORA, VisualScene.AUTO -> drawNorthernLightsScene(w, h, t, particles, alphaScale, reusableAuroraPath)
             }
         }
@@ -512,18 +592,12 @@ private fun DrawScope.drawBreathingHaloScene(
     }
 
     // Lush soft outer nebula bloom that visibly expands on Inhale and contracts on Exhale
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                accent.copy(alpha = (0.30f + 0.18f * breathing.expansion) * alphaScale * overlayMult),
-                secondary.copy(alpha = (0.14f + 0.08f * breathing.expansion) * alphaScale * overlayMult),
-                Color.Transparent
-            ),
-            center = center,
-            radius = currentR * 1.95f
-        ),
+    drawLayeredGlow(
+        center = center,
         radius = currentR * 1.95f,
-        center = center
+        color = lerp(secondary, accent, 0.55f),
+        peakAlpha = (0.34f + 0.18f * breathing.expansion) * alphaScale * overlayMult,
+        layers = 5
     )
 
     // Soft glowing breathing lotus petals
@@ -535,31 +609,23 @@ private fun DrawScope.drawBreathingHaloScene(
         val angle = rotationAngle + (i * 2f * PI.toFloat() / petalCount)
         val px = center.x + cos(angle) * petalOrbit
         val py = center.y + sin(angle) * petalOrbit
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    secondary.copy(alpha = 0.18f * alphaScale * overlayMult),
-                    Color.Transparent
-                ),
-                center = Offset(px, py),
-                radius = petalRadius
-            ),
+        drawLayeredGlow(
+            center = Offset(px, py),
             radius = petalRadius,
-            center = Offset(px, py)
+            color = secondary,
+            peakAlpha = 0.18f * alphaScale * overlayMult,
+            layers = 3
         )
     }
 
     // Calm dark translucent inner sanctuary disc so centered breathing text stays effortlessly legible
     drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                Color(0xFF0A0A14).copy(alpha = 0.62f * overlayMult),
-                accent.copy(alpha = 0.18f * alphaScale * overlayMult),
-                accent.copy(alpha = 0.30f * alphaScale * overlayMult)
-            ),
-            center = center,
-            radius = currentR * 0.88f
-        ),
+        color = Color(0xFF0A0A14).copy(alpha = 0.60f * overlayMult),
+        radius = currentR * 0.88f,
+        center = center
+    )
+    drawCircle(
+        color = accent.copy(alpha = 0.14f * alphaScale * overlayMult),
         radius = currentR * 0.88f,
         center = center
     )
@@ -822,32 +888,19 @@ private fun DrawScope.drawAtmosphericStormScene(
     val sheetGlow = maxOf(pulseA, pulseB)
 
     if (sheetGlow > 0.02f) {
-        val glowCenter = Offset(w * 0.52f, h * 0.34f)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color(0xFFD8CCFF).copy(alpha = sheetGlow * 0.26f * alphaScale),
-                    Color(0xFF818CF8).copy(alpha = sheetGlow * 0.12f * alphaScale),
-                    Color.Transparent
-                ),
-                center = glowCenter,
-                radius = minOf(w, h) * 0.62f
-            ),
+        drawLayeredGlow(
+            center = Offset(w * 0.52f, h * 0.34f),
             radius = minOf(w, h) * 0.62f,
-            center = glowCenter
+            color = Color(0xFFC4B5FD),
+            peakAlpha = sheetGlow * 0.24f * alphaScale,
+            layers = 5
         )
-        // Subtle second cloud pocket glow
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color(0xFFC4B5FD).copy(alpha = sheetGlow * 0.16f * alphaScale),
-                    Color.Transparent
-                ),
-                center = Offset(w * 0.70f, h * 0.44f),
-                radius = minOf(w, h) * 0.34f
-            ),
+        drawLayeredGlow(
+            center = Offset(w * 0.70f, h * 0.44f),
             radius = minOf(w, h) * 0.34f,
-            center = Offset(w * 0.70f, h * 0.44f)
+            color = Color(0xFFA78BFA),
+            peakAlpha = sheetGlow * 0.14f * alphaScale,
+            layers = 3
         )
     }
 
@@ -882,18 +935,12 @@ private fun DrawScope.drawCampfireEmbersScene(
 
     // Warm organically flickering ambient hearth glow rising from fire center
     val flicker = 0.84f + 0.10f * sin(t * 2.9f) + 0.06f * sin(t * 5.3f + 1.1f)
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                Color(0xFFF59E0B).copy(alpha = 0.20f * flicker * alphaScale),
-                Color(0xFFEA580C).copy(alpha = 0.10f * flicker * alphaScale),
-                Color.Transparent
-            ),
-            center = Offset(fireX, fireBaseY),
-            radius = minOf(w, h) * 0.48f
-        ),
+    drawLayeredGlow(
+        center = Offset(fireX, fireBaseY),
         radius = minOf(w, h) * 0.48f,
-        center = Offset(fireX, fireBaseY)
+        color = Color(0xFFF59E0B),
+        peakAlpha = 0.20f * flicker * alphaScale,
+        layers = 5
     )
 
     // Whisper-thin translucent smoke curls rising gently above the flames
@@ -903,14 +950,12 @@ private fun DrawScope.drawCampfireEmbersScene(
         val sy = fireBaseY - 40f - life * h * 0.34f
         val sr = 24f + life * 48f
         val sAlpha = sin(life * PI).toFloat() * 0.09f * alphaScale
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0xFFD6CEC4).copy(alpha = sAlpha), Color.Transparent),
-                center = Offset(sx, sy),
-                radius = sr
-            ),
+        drawLayeredGlow(
+            center = Offset(sx, sy),
             radius = sr,
-            center = Offset(sx, sy)
+            color = Color(0xFFD6CEC4),
+            peakAlpha = sAlpha,
+            layers = 3
         )
     }
 
@@ -926,7 +971,6 @@ private fun DrawScope.drawCampfireEmbersScene(
         val coreR = (1.1f + p.size * 1.45f) * (1.05f - life * 0.45f)
         val emberCenter = Offset(ex, ey)
 
-        // Layered solid amber glow halos (avoids 44 Shader allocations per frame)
         drawCircle(
             color = Color(0xFFF97316).copy(alpha = 0.11f * fade * sparkle * alphaScale),
             radius = coreR * 4.2f,
@@ -937,7 +981,6 @@ private fun DrawScope.drawCampfireEmbersScene(
             radius = coreR * 2.1f,
             center = emberCenter
         )
-        // Bright glowing ember pinpoint core
         val emberCore = if (idx % 3 == 0) Color(0xFFFEF3C7) else Color(0xFFFBBF24)
         drawCircle(
             color = emberCore.copy(alpha = 0.92f * fade * sparkle * alphaScale),
@@ -961,24 +1004,20 @@ private fun DrawScope.drawFireflyWoodsScene(
     // Whisper-soft cool silver-teal mist slowly drifting across mid-woods
     val mistShift = sin(t * 0.22f) * 28f
     drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(
-                Color.Transparent,
-                Color(0xFF74B9B3).copy(alpha = 0.08f * alphaScale),
-                Color.Transparent
-            ),
-            startY = h * 0.46f,
-            endY = h * 0.72f
-        ),
-        topLeft = Offset(mistShift * 0.25f, h * 0.46f),
-        size = Size(w, h * 0.26f)
+        color = Color(0xFF74B9B3).copy(alpha = 0.055f * alphaScale),
+        topLeft = Offset(mistShift * 0.25f, h * 0.48f),
+        size = Size(w, h * 0.22f)
+    )
+    drawRect(
+        color = Color(0xFF74B9B3).copy(alpha = 0.035f * alphaScale),
+        topLeft = Offset(mistShift * 0.25f, h * 0.54f),
+        size = Size(w, h * 0.10f)
     )
 
     // 36 organic wandering fireflies pulsing asynchronously
     particles.take(36).forEachIndexed { idx, p ->
         val fx = ((p.xFrac + sin(t * (0.28f + p.speed * 0.18f) + p.phase) * 0.06f) * w).coerceIn(0f, w)
         val fy = ((0.22f + p.yOffset * 0.60f + cos(t * (0.24f + p.speed * 0.16f) + p.phase * 1.3f) * 0.05f) * h).coerceIn(0f, h)
-        // Natural firefly blink curve (slow luminous pulse with quiet dark rests)
         val rawWave = 0.5f + 0.5f * sin(t * (1.25f + p.speed * 0.9f) + p.phase)
         val pulse = rawWave.pow(2.4f)
         if (pulse > 0.04f) {
@@ -1005,8 +1044,180 @@ private fun DrawScope.drawFireflyWoodsScene(
 }
 
 /**
- * Refined Northern Lights particle effect: ethereal shifting aurora curtains,
- * crisp arctic pinprick stars, and an occasional slow falling comet (no cartoon bubbles).
+ * Instrumental / Singing Bowls scene: warm candlelit & harmonic bokeh orbs drifting peacefully.
+ */
+private fun DrawScope.drawInstrumentalBokehScene(
+    w: Float,
+    h: Float,
+    t: Float,
+    particles: List<ParticleSeed>,
+    alphaScale: Float
+) {
+    drawPinprickStarfield(
+        w = w,
+        h = h,
+        t = t,
+        particles = particles.take(22),
+        yMinFrac = 0.06f,
+        yMaxFrac = 0.52f,
+        alphaScale = alphaScale * 0.55f
+    )
+
+    val tones = arrayOf(Color(0xFFE5B59B), Color(0xFFF3D5A5), Color(0xFFB8A6E8))
+    particles.take(16).forEachIndexed { idx, p ->
+        val life = (p.yOffset + t * (0.032f + p.speed * 0.025f)) % 1.0f
+        val bx = w * (0.10f + p.xFrac * 0.80f) + sin(t * 0.35f + p.phase) * 22f
+        val by = h * (0.88f - life * 0.72f)
+        val fade = sin(life * PI).toFloat()
+        val pulse = 0.72f + 0.28f * sin(t * 0.85f + p.phase)
+        val radius = (18f + p.size * 26f) * (0.88f + 0.12f * pulse)
+        val tint = tones[idx % tones.size]
+        drawLayeredGlow(
+            center = Offset(bx, by),
+            radius = radius,
+            color = tint,
+            peakAlpha = 0.18f * fade * pulse * alphaScale,
+            layers = 3
+        )
+        if (idx % 4 == 0) {
+            drawCircle(
+                color = tint.copy(alpha = 0.12f * fade * alphaScale),
+                radius = radius * 1.15f,
+                center = Offset(bx, by),
+                style = Stroke(width = 1.2f)
+            )
+        }
+    }
+}
+
+/**
+ * Night Train scene: peaceful dark countryside horizon with warm passing window lights.
+ */
+private fun DrawScope.drawNightTrainScene(
+    w: Float,
+    h: Float,
+    t: Float,
+    particles: List<ParticleSeed>,
+    alphaScale: Float
+) {
+    drawPinprickStarfield(
+        w = w,
+        h = h,
+        t = t * 0.5f,
+        particles = particles.take(28),
+        yMinFrac = 0.06f,
+        yMaxFrac = 0.52f,
+        alphaScale = alphaScale * 0.72f
+    )
+
+    val horizonY = h * 0.62f
+    // Subtle dark distant rail horizon band
+    drawLine(
+        color = Color(0xFF475569).copy(alpha = 0.20f * alphaScale),
+        start = Offset(0f, horizonY),
+        end = Offset(w, horizonY),
+        strokeWidth = 1.5f
+    )
+
+    // Drifting warm window lights gliding serenely right-to-left
+    val span = w * 1.35f
+    for (i in 0..7) {
+        val seed = particles[i]
+        val speed = 62f + (i % 3) * 26f
+        val x = w * 1.18f - ((t * speed + seed.xFrac * span) % span)
+        val y = horizonY - (12f + (i % 3) * 14f)
+        val wWidth = 22f + seed.size * 18f
+        val glowAlpha = (0.24f + 0.10f * sin(t * 1.4f + seed.phase)) * alphaScale
+        drawLayeredGlow(
+            center = Offset(x, y),
+            radius = wWidth * 1.35f,
+            color = Color(0xFFF3C68F),
+            peakAlpha = glowAlpha * 0.65f,
+            layers = 3
+        )
+        drawRoundRect(
+            color = Color(0xFFFEF3C7).copy(alpha = glowAlpha * 1.1f),
+            topLeft = Offset(x - wWidth * 0.45f, y - 4f),
+            size = Size(wWidth * 0.9f, 8f),
+            cornerRadius = CornerRadius(4f, 4f)
+        )
+    }
+}
+
+/**
+ * City Ambience scene: soft out-of-focus midnight rain bokeh lights reflected below gentle droplets.
+ */
+private fun DrawScope.drawCityRainBokehScene(
+    w: Float,
+    h: Float,
+    t: Float,
+    particles: List<ParticleSeed>,
+    alphaScale: Float
+) {
+    val palette = arrayOf(
+        Color(0xFFF3C68F),
+        Color(0xFF74B9B3),
+        Color(0xFFB8A6E8),
+        Color(0xFFE5B59B)
+    )
+    particles.take(18).forEachIndexed { idx, p ->
+        val bx = w * (0.06f + p.xFrac * 0.88f)
+        val by = h * (0.48f + p.yOffset * 0.34f)
+        val shimmer = 0.55f + 0.45f * sin(t * (0.65f + p.speed * 0.6f) + p.phase)
+        val r = 14f + p.size * 20f
+        drawLayeredGlow(
+            center = Offset(bx, by),
+            radius = r,
+            color = palette[idx % palette.size],
+            peakAlpha = 0.16f * shimmer * alphaScale,
+            layers = 3
+        )
+    }
+    drawAtmosphericRainScene(w, h, t * 0.72f, particles.take(36), alphaScale * 0.55f)
+}
+
+/**
+ * Bedroom Fan / Breeze scene: slow translucent wind ribbons drifting effortlessly across the dark.
+ */
+private fun DrawScope.drawFanWindRibbonsScene(
+    w: Float,
+    h: Float,
+    t: Float,
+    alphaScale: Float,
+    reusablePath: Path
+) {
+    val ribbons = 5
+    for (i in 0 until ribbons) {
+        val baseY = h * (0.24f + i * 0.13f)
+        val drift = (t * (0.14f + i * 0.03f) + i * 0.7f)
+        val step = (w / 20f).coerceAtLeast(18f)
+        reusablePath.reset()
+        var prevX = 0f
+        var prevY = baseY + sin(drift) * 16f
+        reusablePath.moveTo(prevX, prevY)
+        var x = step
+        while (x <= w + step) {
+            val nx = x / w
+            val y = baseY + sin(nx * 2.2f * PI.toFloat() - drift) * (16f + i * 3f)
+            val midX = (prevX + x) * 0.5f
+            val midY = (prevY + y) * 0.5f
+            reusablePath.quadraticTo(prevX, prevY, midX, midY)
+            prevX = x
+            prevY = y
+            x += step
+        }
+        val tint = if (i % 2 == 0) Color(0xFF94D2CC) else Color(0xFFB8A6E8)
+        drawPath(
+            path = reusablePath,
+            color = tint.copy(alpha = (0.10f + 0.04f * sin(t * 0.6f + i)) * alphaScale),
+            style = Stroke(width = 2.2f + (i % 2) * 1.4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
+/**
+ * Refined Northern Lights particle effect: ethereal shifting aurora curtains with smooth
+ * width-proportional Bézier curves, crisp arctic pinprick stars, and an occasional falling comet.
  */
 private fun DrawScope.drawNorthernLightsScene(
     w: Float,
@@ -1032,35 +1243,33 @@ private fun DrawScope.drawNorthernLightsScene(
         Triple(0.28f, Color(0xFF5EEAD4), 0.30f),
         Triple(0.35f, Color(0xFFA78BFA), 0.24f)
     )
+    val step = (w / 24f).coerceAtLeast(16f)
     curtainSpecs.forEachIndexed { idx, (yFrac, tint, speed) ->
         val baseY = h * yFrac
         val curtainHeight = h * (0.14f + idx * 0.025f)
         val breathe = 0.72f + 0.28f * sin(t * 0.55f + idx * 1.8f)
         reusableCurtainPath.reset()
         reusableCurtainPath.moveTo(0f, baseY + curtainHeight)
-        var x = 0f
-        val step = 18f
+        var prevX = 0f
+        var prevY = baseY + sin(t * speed + idx * 1.4f) * (20f + idx * 5f)
+        reusableCurtainPath.lineTo(prevX, prevY)
+        var x = step
         while (x <= w + step) {
             val nx = x / w
             val wave = sin(nx * (2.6f + idx * 0.6f) * PI.toFloat() + t * speed + idx * 1.4f) * (20f + idx * 5f)
             val ripple = cos(nx * 5.2f * PI.toFloat() - t * speed * 0.5f) * 7f
-            reusableCurtainPath.lineTo(x, baseY + wave + ripple)
+            val curY = baseY + wave + ripple
+            reusableCurtainPath.quadraticTo(prevX, prevY, (prevX + x) * 0.5f, (prevY + curY) * 0.5f)
+            prevX = x
+            prevY = curY
             x += step
         }
+        reusableCurtainPath.lineTo(w, prevY)
         reusableCurtainPath.lineTo(w, baseY + curtainHeight)
         reusableCurtainPath.close()
         drawPath(
             path = reusableCurtainPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    tint.copy(alpha = 0.16f * breathe * alphaScale),
-                    tint.copy(alpha = 0.06f * breathe * alphaScale),
-                    Color.Transparent
-                ),
-                startY = baseY - 28f,
-                endY = baseY + curtainHeight
-            )
+            color = tint.copy(alpha = 0.11f * breathe * alphaScale)
         )
     }
 
@@ -1094,7 +1303,6 @@ private fun DrawScope.drawPinprickStarfield(
             else -> Color(0xFFFEF3C7)
         }
         val radius = 0.9f + p.size * 1.15f
-        // Faint atmospheric halo on brighter stars
         if (idx % 3 == 0) {
             drawCircle(
                 color = starColor.copy(alpha = 0.18f * twinkle * alphaScale),
@@ -1134,49 +1342,49 @@ private fun DrawScope.drawFallingComet(
 
     val dx = travelXFrac * w
     val dy = travelYFrac * h
-    val len = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+    val len = sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
     val ux = dx / len
     val uy = dy / len
 
-    val tailX = headX - ux * tailLength
-    val tailY = headY - uy * tailLength
     val envelope = sin(p * PI).toFloat().pow(0.85f) * alphaScale
 
-    // Outer soft glowing tail
-    drawLine(
-        brush = Brush.linearGradient(
-            colors = listOf(Color.Transparent, tint.copy(alpha = 0.28f * envelope)),
-            start = Offset(tailX, tailY),
-            end = Offset(headX, headY)
-        ),
-        start = Offset(tailX, tailY),
-        end = Offset(headX, headY),
-        strokeWidth = 5.0f,
-        cap = StrokeCap.Round
-    )
-    // Crisp bright comet core trail
-    drawLine(
-        brush = Brush.linearGradient(
-            colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.88f * envelope)),
-            start = Offset(headX - ux * tailLength * 0.65f, headY - uy * tailLength * 0.65f),
-            end = Offset(headX, headY)
-        ),
-        start = Offset(headX - ux * tailLength * 0.65f, headY - uy * tailLength * 0.65f),
-        end = Offset(headX, headY),
-        strokeWidth = 2.0f,
-        cap = StrokeCap.Round
-    )
-    // Luminous comet head glow
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(Color.White.copy(alpha = 0.90f * envelope), tint.copy(alpha = 0.25f * envelope), Color.Transparent),
-            center = Offset(headX, headY),
-            radius = 12f
-        ),
+    // Segmented soft tail (avoids linearGradient shader allocation per frame)
+    val segments = 5
+    for (s in 0 until segments) {
+        val f0 = s.toFloat() / segments.toFloat()
+        val f1 = (s + 1).toFloat() / segments.toFloat()
+        val fade = f1 * f1
+        val startPt = Offset(headX - ux * tailLength * (1f - f0), headY - uy * tailLength * (1f - f0))
+        val endPt = Offset(headX - ux * tailLength * (1f - f1), headY - uy * tailLength * (1f - f1))
+        drawLine(
+            color = tint.copy(alpha = 0.28f * fade * envelope),
+            start = startPt,
+            end = endPt,
+            strokeWidth = 5.0f * (0.4f + 0.6f * f1),
+            cap = StrokeCap.Round
+        )
+        if (s >= 2) {
+            drawLine(
+                color = Color.White.copy(alpha = 0.72f * fade * envelope),
+                start = startPt,
+                end = endPt,
+                strokeWidth = 2.0f,
+                cap = StrokeCap.Round
+            )
+        }
+    }
+    drawLayeredGlow(
+        center = Offset(headX, headY),
         radius = 12f,
+        color = tint,
+        peakAlpha = 0.55f * envelope,
+        layers = 3
+    )
+    drawCircle(
+        color = Color.White.copy(alpha = 0.90f * envelope),
+        radius = 2.6f,
         center = Offset(headX, headY)
     )
-    // Tiny stardust glints fading in the wake
     for (i in 1..3) {
         val frac = i * 0.22f
         val gx = headX - ux * tailLength * frac
@@ -1213,19 +1421,21 @@ private class CrescentPathCache {
 }
 
 /**
- * Refined minimalist glowing crescent moon emblem (no cartoon face/cap) for Explore hero & Bedside clock.
+ * Refined minimalist glowing crescent moon emblem for Explore hero & Bedside clock.
  */
 @Composable
-fun CartoonMoonMascot(
+fun CrescentMoonEmblem(
     isAudioPlaying: Boolean,
+    isPaused: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var t by remember { mutableFloatStateOf(0f) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val crescentCache = remember { CrescentPathCache() }
+    val shouldAnimate = isAudioPlaying && !isPaused
 
-    LaunchedEffect(isAudioPlaying, lifecycleOwner) {
-        if (!isAudioPlaying) return@LaunchedEffect
+    LaunchedEffect(shouldAnimate, lifecycleOwner) {
+        if (!shouldAnimate) return@LaunchedEffect
         var accumulatedSec = t
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var lastNanos = -1L
@@ -1244,23 +1454,16 @@ fun CartoonMoonMascot(
     Canvas(modifier = modifier) {
         if (size.width <= 0f || size.height <= 0f) return@Canvas
         val r = minOf(size.width, size.height) * 0.32f
-        val bobY = if (isAudioPlaying) sin(t * 1.25f) * 3.5f else 0f
+        val bobY = if (shouldAnimate) sin(t * 1.25f) * 3.5f else 0f
         val center = Offset(size.width * 0.50f, size.height * 0.52f + bobY)
-        val glowPulse = if (isAudioPlaying) 0.75f + 0.25f * sin(t * 1.4f) else 0.85f
+        val glowPulse = if (shouldAnimate) 0.75f + 0.25f * sin(t * 1.4f) else 0.85f
 
-        // Soft warm moonlight halo
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color(0xFFF3D5A5).copy(alpha = 0.28f * glowPulse),
-                    Color(0xFFB8A6F5).copy(alpha = 0.09f * glowPulse),
-                    Color.Transparent
-                ),
-                center = center,
-                radius = r * 2.2f
-            ),
+        drawLayeredGlow(
+            center = center,
             radius = r * 2.2f,
-            center = center
+            color = Color(0xFFF3D5A5),
+            peakAlpha = 0.26f * glowPulse,
+            layers = 4
         )
 
         val crescentPath = crescentCache.getPathForRadius(r)
@@ -1271,7 +1474,6 @@ fun CartoonMoonMascot(
             )
         }
 
-        // Subtle twinkling pinprick stars beside the crescent
         val s1 = 0.40f + 0.60f * (0.5f + 0.5f * sin(t * 1.9f))
         val s2 = 0.40f + 0.60f * (0.5f + 0.5f * sin(t * 1.5f + 2.1f))
         drawCircle(
@@ -1295,27 +1497,33 @@ fun CartoonMoonMascot(
 @Composable
 fun MiniWaveformBadge(
     color: Color,
+    isPaused: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "eq_wave")
-    val p1 by transition.animateFloat(
-        initialValue = 0.3f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
-        label = "bar1"
-    )
-    val p2 by transition.animateFloat(
-        initialValue = 0.9f,
-        targetValue = 0.25f,
-        animationSpec = infiniteRepeatable(tween(540, easing = LinearEasing), RepeatMode.Reverse),
-        label = "bar2"
-    )
-    val p3 by transition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(tween(360, easing = LinearEasing), RepeatMode.Reverse),
-        label = "bar3"
-    )
+    val heights = if (isPaused) {
+        listOf(0.35f, 0.58f, 0.35f)
+    } else {
+        val transition = rememberInfiniteTransition(label = "eq_wave")
+        val p1 by transition.animateFloat(
+            initialValue = 0.3f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
+            label = "bar1"
+        )
+        val p2 by transition.animateFloat(
+            initialValue = 0.9f,
+            targetValue = 0.25f,
+            animationSpec = infiniteRepeatable(tween(540, easing = LinearEasing), RepeatMode.Reverse),
+            label = "bar2"
+        )
+        val p3 by transition.animateFloat(
+            initialValue = 0.4f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(tween(360, easing = LinearEasing), RepeatMode.Reverse),
+            label = "bar3"
+        )
+        listOf(p1, p2, p3)
+    }
 
     Row(
         modifier = modifier
@@ -1324,7 +1532,7 @@ fun MiniWaveformBadge(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.Bottom
     ) {
-        listOf(p1, p2, p3).forEach { frac ->
+        heights.forEach { frac ->
             Canvas(
                 modifier = Modifier
                     .weight(1f)

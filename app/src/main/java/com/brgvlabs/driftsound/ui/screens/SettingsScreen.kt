@@ -41,6 +41,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,12 +55,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.brgvlabs.driftsound.BuildConfig
 import com.brgvlabs.driftsound.R
 import com.brgvlabs.driftsound.ads.StudioPassPolicy
 import com.brgvlabs.driftsound.data.preferences.MAX_WARM_EYE_CARE_TINT
 import com.brgvlabs.driftsound.data.preferences.SleepGradientTheme
+import com.brgvlabs.driftsound.ui.components.EyeCareDialogCard
 import com.brgvlabs.driftsound.ui.viewmodel.SoundViewModel
 
 @Composable
@@ -74,11 +77,19 @@ fun SettingsScreen(
 ) {
     var cacheClearSucceeded by remember { mutableStateOf<Boolean?>(null) }
     var isClearingCache by remember { mutableStateOf(false) }
+    var showClearCacheDialog by remember { mutableStateOf(false) }
     val appearance by viewModel.appearanceSettings.collectAsStateWithLifecycle()
     val allSounds by viewModel.allSounds.collectAsStateWithLifecycle()
     val activeMix by viewModel.activeMix.collectAsStateWithLifecycle()
+    val synthState by viewModel.synthState.collectAsStateWithLifecycle()
     val isStudioPassActive by viewModel.isStudioPassActive.collectAsStateWithLifecycle()
     val studioPassRemainingMillis by viewModel.studioPassRemainingMillis.collectAsStateWithLifecycle()
+    val effectiveGradientTheme = if (StudioPassPolicy.isThemeLocked(appearance.gradientTheme, isStudioPassActive)) {
+        SleepGradientTheme.MIDNIGHT_AURORA
+    } else {
+        appearance.gradientTheme
+    }
+    val hasActiveAudio = activeMix.isNotEmpty() || synthState.isPlaying
     val creditedTracks = remember(allSounds, activeMix) {
         (activeMix.values.map { it.sound } + allSounds)
             .filter { it.attributionRequired && !it.attributionText.isNullOrBlank() }
@@ -196,7 +207,7 @@ fun SettingsScreen(
                                 SleepGradientTheme.entries.forEach { theme ->
                                     val isLocked = StudioPassPolicy.isThemeLocked(theme, isStudioPassActive)
                                     FilterChip(
-                                        selected = theme == appearance.gradientTheme,
+                                        selected = theme == effectiveGradientTheme,
                                         onClick = {
                                             if (isLocked && onRequestStudioPass != null) {
                                                 onRequestStudioPass { viewModel.setSleepGradientTheme(theme) }
@@ -275,6 +286,71 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(stringResource(R.string.settings_launch_sleep_mode))
+                        }
+                    }
+                }
+            }
+
+            // Sleep Timer Preferences Card
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column {
+                            Text(
+                                text = stringResource(R.string.settings_timer_card_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_timer_fade_label),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(15, 30, 60, 120).forEach { sec ->
+                                val label = if (sec >= 60) "${sec / 60}m" else "${sec}s"
+                                FilterChip(
+                                    selected = appearance.timerFadeOutSeconds == sec,
+                                    onClick = { viewModel.setTimerFadeOutSeconds(sec) },
+                                    label = { Text(label, fontSize = 12.sp) }
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(R.string.settings_pause_timer_title),
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    stringResource(R.string.settings_pause_timer_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = appearance.pauseTimerWhenAudioPaused,
+                                onCheckedChange = { viewModel.setPauseTimerWhenAudioPaused(it) },
+                                modifier = Modifier.testTag("settings_pause_timer_switch")
+                            )
                         }
                     }
                 }
@@ -540,14 +616,7 @@ fun SettingsScreen(
 
                         Button(
                             enabled = !isClearingCache,
-                            onClick = {
-                                isClearingCache = true
-                                cacheClearSucceeded = null
-                                viewModel.clearCache { succeeded ->
-                                    isClearingCache = false
-                                    cacheClearSucceeded = succeeded
-                                }
-                            },
+                            onClick = { showClearCacheDialog = true },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -686,6 +755,61 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showClearCacheDialog) {
+        Dialog(onDismissRequest = { showClearCacheDialog = false }) {
+            EyeCareDialogCard(shape = RoundedCornerShape(20.dp)) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(
+                        text = stringResource(R.string.dialog_clear_cache_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(
+                            if (hasActiveAudio) R.string.dialog_clear_cache_body_playing
+                            else R.string.dialog_clear_cache_body
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = { showClearCacheDialog = false }) {
+                            Text(stringResource(R.string.action_cancel))
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                showClearCacheDialog = false
+                                isClearingCache = true
+                                cacheClearSucceeded = null
+                                viewModel.clearCache { succeeded ->
+                                    isClearingCache = false
+                                    cacheClearSucceeded = succeeded
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (hasActiveAudio) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.testTag("confirm_clear_cache_button")
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (hasActiveAudio) R.string.action_clear_cache_confirm
+                                    else R.string.action_clear
+                                )
+                            )
                         }
                     }
                 }

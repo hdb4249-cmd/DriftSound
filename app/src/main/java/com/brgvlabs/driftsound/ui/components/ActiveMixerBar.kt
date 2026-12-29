@@ -24,6 +24,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Timer
@@ -70,6 +72,9 @@ fun ActiveMixerBar(
     onSaveMixClicked: (String) -> Unit,
     isSynthPlaying: Boolean = false,
     synthLabel: String? = null,
+    isPaused: Boolean = false,
+    isTransientlyPaused: Boolean = false,
+    onTogglePauseResume: (() -> Unit)? = null,
     isStudioPassActive: Boolean = false,
     savedMixCount: Int = 0,
     onRequestStudioPass: ((onUnlocked: () -> Unit) -> Unit)? = null,
@@ -150,9 +155,13 @@ fun ActiveMixerBar(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = summaryText,
+                            text = when {
+                                isTransientlyPaused -> stringResource(R.string.label_paused_focus)
+                                isPaused -> stringResource(R.string.label_paused_user)
+                                else -> summaryText
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isPaused) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -170,6 +179,21 @@ fun ActiveMixerBar(
                             contentDescription = stringResource(R.string.label_sleep_timer),
                             tint = if (timerSecondsLeft > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+
+                    if (onTogglePauseResume != null) {
+                        IconButton(
+                            onClick = onTogglePauseResume,
+                            modifier = Modifier.testTag("pause_resume_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                contentDescription = stringResource(
+                                    if (isPaused) R.string.action_resume else R.string.action_pause
+                                ),
+                                tint = if (isPaused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
 
                     // Expand/Collapse Toggle (when mixer sounds are active)
@@ -319,6 +343,14 @@ fun ActiveMixerBar(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
+                    if (isSynthPlaying) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.dialog_save_mix_synth_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedTextField(
                         value = mixNameText,

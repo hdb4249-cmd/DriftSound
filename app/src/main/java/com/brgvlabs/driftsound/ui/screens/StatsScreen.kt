@@ -111,7 +111,18 @@ fun StatsScreen(
     }
 
     val summary = remember(weeklySessions, weekWindowStartMillis) {
-        SleepStatsCalculator.buildWeeklySummary(weeklySessions)
+        val windowEndReferenceMillis = java.util.Calendar.getInstance().apply {
+            timeInMillis = weekWindowStartMillis
+            add(java.util.Calendar.DAY_OF_YEAR, 6)
+            set(java.util.Calendar.HOUR_OF_DAY, 12)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        SleepStatsCalculator.buildWeeklySummary(
+            sessions = weeklySessions,
+            referenceNowMillis = windowEndReferenceMillis
+        )
     }
 
     var selectedDayIndex by remember { mutableIntStateOf(6) } // Default to Today

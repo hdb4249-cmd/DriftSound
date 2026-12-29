@@ -21,6 +21,10 @@ private val DriftSoundOledColorScheme = darkColorScheme(
   onSurface = OnImmersiveText,
   surfaceVariant = OledSurfaceVariant,
   onSurfaceVariant = OnImmersiveSubtext,
+  error = ImmersiveError,
+  onError = OnImmersiveError,
+  errorContainer = ImmersiveErrorContainer,
+  onErrorContainer = OnImmersiveErrorContainer,
   outline = OledBorderSubtle
 )
 
@@ -40,6 +44,10 @@ private val DriftSoundMidnightColorScheme = darkColorScheme(
   onSurface = OnImmersiveText,
   surfaceVariant = ImmersiveSurfaceVariant,
   onSurfaceVariant = OnImmersiveSubtext,
+  error = ImmersiveError,
+  onError = OnImmersiveError,
+  errorContainer = ImmersiveErrorContainer,
+  onErrorContainer = OnImmersiveErrorContainer,
   outline = Color(0xFF2E3044)
 )
 

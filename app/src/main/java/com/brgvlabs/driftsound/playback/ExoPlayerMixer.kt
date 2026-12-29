@@ -40,7 +40,8 @@ class ExoPlayerMixer(
     companion object {
         const val MAX_CONCURRENT_SOUNDS = 4
         private const val LOOP_FADE_MS = 1800L
-        private const val TIMER_FADE_MS = 30_000L
+        private const val PAUSE_RAMP_MS = 280L
+        private const val PAUSE_RAMP_STEPS = 10
     }
 
     private val audioManager: AudioManager? by lazy {
@@ -58,6 +59,12 @@ class ExoPlayerMixer(
     private val _isPlaying = MutableStateFlow(false)
     override val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
 
+    private val _isPaused = MutableStateFlow(false)
+    override val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
+
+    private val _isTransientlyPaused = MutableStateFlow(false)
+    override val isTransientlyPaused: StateFlow<Boolean> = _isTransientlyPaused.asStateFlow()
+
     private val _activeMixState = MutableStateFlow<Map<String, ActiveSoundState>>(emptyMap())
     override val activeMixState: StateFlow<Map<String, ActiveSoundState>> = _activeMixState.asStateFlow()
 
@@ -66,6 +73,9 @@ class ExoPlayerMixer(
 
     private val _masterFadeMultiplier = MutableStateFlow(1.0f)
     override val masterFadeMultiplier: StateFlow<Float> = _masterFadeMultiplier.asStateFlow()
+
+    private val _userMasterVolume = MutableStateFlow(1.0f)
+    override val userMasterVolume: StateFlow<Float> = _userMasterVolume.asStateFlow()
 
     private val playerMap = mutableMapOf<String, ExoPlayer>()
     private val envelopeJobs = mutableMapOf<String, Job>()
@@ -79,12 +89,19 @@ class ExoPlayerMixer(
     }
 
     private var timerJob: Job? = null
+    private var pauseFadeJob: Job? = null
+    private var timerFadeOutMs = 30_000L
+    private var pauseTimerWhenAudioPaused = true
+    private var activeTimerRemainingMs = 0L
+    private var timerDeadlineElapsedMs = 0L
     private var timerFadeMultiplier = 1.0f
     private var focusDuckMultiplier = 1.0f
+    private var pauseFadeMultiplier = 1.0f
     private var audioFocusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
     private var hasDelayedFocusRequest = false
     private var pausedForTransientFocus = false
+    private var pausedByUser = false
     private var noisyReceiverRegistered = false
 
     private var externalSynthActive = false
@@ -93,6 +110,11 @@ class ExoPlayerMixer(
     private var onTransientPauseChanged: ((Boolean) -> Unit)? = null
     private var onSleepTimerFinished: (() -> Unit)? = null
     private var onPlaybackError: ((SoundEntity) -> Unit)? = null
+
+    private fun syncPausedFlags() {
+        _isTransientlyPaused.value = pausedForTransientFocus
+        _isPaused.value = pausedByUser || pausedForTransientFocus
+    }
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -109,8 +131,12 @@ class ExoPlayerMixer(
             when (focusChange) {
                 AudioManager.AUDIOFOCUS_LOSS -> stopAll()
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    pauseFadeJob?.cancel()
+                    pauseFadeJob = null
+                    pauseFadeMultiplier = 1.0f
                     pausedForTransientFocus = true
                     focusDuckMultiplier = 0.0f
+                    syncPausedFlags()
                     playerMap.values.forEach { player ->
                         try {
                             player.pause()
@@ -129,8 +155,13 @@ class ExoPlayerMixer(
                     hasAudioFocus = true
                     hasDelayedFocusRequest = false
                     val wasPaused = pausedForTransientFocus
-                    if (wasPaused) {
+                    if (wasPaused && !pausedByUser) {
+                        pauseFadeJob?.cancel()
+                        pauseFadeJob = null
+                        pauseFadeMultiplier = 0.0f
                         pausedForTransientFocus = false
+                        syncPausedFlags()
+                        syncEffectiveMasterMultiplier()
                         playerMap.values.forEach { player ->
                             try {
                                 player.play()
@@ -138,10 +169,14 @@ class ExoPlayerMixer(
                             }
                         }
                         onTransientPauseChanged?.invoke(false)
+                        startResumeFadeIn()
+                    } else if (wasPaused) {
+                        pausedForTransientFocus = false
+                        syncPausedFlags()
                     }
                     focusDuckMultiplier = 1.0f
                     syncEffectiveMasterMultiplier()
-                    if (wasPaused) {
+                    if (wasPaused && !pausedByUser) {
                         syncForegroundService()
                     }
                 }
@@ -158,6 +193,11 @@ class ExoPlayerMixer(
         PlaybackControlBus.onResumeRequested = {
             coroutineScope.launch(Dispatchers.Main) {
                 resumeFromTransientPause()
+            }
+        }
+        PlaybackControlBus.onPauseRequested = {
+            coroutineScope.launch(Dispatchers.Main) {
+                pauseAll()
             }
         }
     }
@@ -178,7 +218,7 @@ class ExoPlayerMixer(
         onPlaybackError = callback
     }
 
-    override fun isTransientlyPausedForFocus(): Boolean = pausedForTransientFocus
+    override fun isTransientlyPausedForFocus(): Boolean = pausedForTransientFocus || pausedByUser
 
     override fun setExternalSynthStatus(isActive: Boolean, description: String?) {
         val stateChanged = externalSynthActive != isActive
@@ -354,7 +394,7 @@ class ExoPlayerMixer(
     }
 
     private fun prepareFocusForStart(): FocusRequestOutcome {
-        if (pausedForTransientFocus) {
+        if (pausedForTransientFocus || pausedByUser) {
             hasAudioFocus = false
             hasDelayedFocusRequest = false
         }
@@ -363,9 +403,67 @@ class ExoPlayerMixer(
         return outcome
     }
 
+    override fun setMasterVolume(volume: Float) {
+        if (!volume.isFinite()) return
+        _userMasterVolume.value = volume.coerceIn(0.0f, 1.0f)
+        syncEffectiveMasterMultiplier()
+    }
+
+    override fun pauseAll() {
+        val hasActiveAudio = _activeMixState.value.isNotEmpty() || externalSynthActive
+        if (!hasActiveAudio || pausedByUser) return
+        pausedByUser = true
+        syncPausedFlags()
+        pauseFadeJob?.cancel()
+        val startMult = pauseFadeMultiplier.coerceIn(0f, 1f)
+        pauseFadeJob = coroutineScope.launch(Dispatchers.Main) {
+            for (step in 1..PAUSE_RAMP_STEPS) {
+                if (!isActive || !pausedByUser) return@launch
+                pauseFadeMultiplier = (startMult * (1f - step.toFloat() / PAUSE_RAMP_STEPS.toFloat())).coerceIn(0f, 1f)
+                syncEffectiveMasterMultiplier()
+                delay(PAUSE_RAMP_MS / PAUSE_RAMP_STEPS)
+            }
+            if (!isActive || !pausedByUser) return@launch
+            pauseFadeMultiplier = 0f
+            syncEffectiveMasterMultiplier()
+            playerMap.values.forEach { player ->
+                try {
+                    player.pause()
+                } catch (_: Exception) {
+                }
+            }
+            onTransientPauseChanged?.invoke(true)
+            abandonAudioFocus()
+            syncForegroundService()
+            pauseFadeJob = null
+        }
+    }
+
+    private fun startResumeFadeIn() {
+        pauseFadeJob?.cancel()
+        pauseFadeMultiplier = 0f
+        syncEffectiveMasterMultiplier()
+        pauseFadeJob = coroutineScope.launch(Dispatchers.Main) {
+            for (step in 1..PAUSE_RAMP_STEPS) {
+                if (!isActive || pausedByUser || pausedForTransientFocus) return@launch
+                pauseFadeMultiplier = (step.toFloat() / PAUSE_RAMP_STEPS.toFloat()).coerceIn(0f, 1f)
+                syncEffectiveMasterMultiplier()
+                delay(PAUSE_RAMP_MS / PAUSE_RAMP_STEPS)
+            }
+            if (!isActive || pausedByUser || pausedForTransientFocus) return@launch
+            pauseFadeMultiplier = 1f
+            syncEffectiveMasterMultiplier()
+            pauseFadeJob = null
+        }
+    }
+
+    override fun resumeAll() {
+        resumeFromTransientPause()
+    }
+
     private fun resumeFromTransientPause() {
         val hasActiveAudio = _activeMixState.value.isNotEmpty() || externalSynthActive
-        if (!hasActiveAudio || !pausedForTransientFocus) return
+        if (!hasActiveAudio || (!pausedForTransientFocus && !pausedByUser)) return
         val outcome = prepareFocusForStart()
         if (outcome == FocusRequestOutcome.GRANTED || outcome == FocusRequestOutcome.ALREADY_GRANTED) {
             syncForegroundService()
@@ -375,9 +473,15 @@ class ExoPlayerMixer(
     private fun applyFocusOutcome(outcome: FocusRequestOutcome) {
         when (outcome) {
             FocusRequestOutcome.GRANTED -> {
-                if (pausedForTransientFocus || focusDuckMultiplier < 1.0f) {
+                if (pausedForTransientFocus || pausedByUser || focusDuckMultiplier < 1.0f || pauseFadeMultiplier < 1.0f) {
+                    pauseFadeJob?.cancel()
+                    pauseFadeJob = null
                     pausedForTransientFocus = false
+                    pausedByUser = false
                     focusDuckMultiplier = 1.0f
+                    pauseFadeMultiplier = 0.0f
+                    syncPausedFlags()
+                    syncEffectiveMasterMultiplier()
                     onTransientPauseChanged?.invoke(false)
                     playerMap.values.forEach { existingPlayer ->
                         try {
@@ -385,13 +489,17 @@ class ExoPlayerMixer(
                         } catch (_: Exception) {
                         }
                     }
-                    syncEffectiveMasterMultiplier()
+                    startResumeFadeIn()
                 }
             }
             FocusRequestOutcome.ALREADY_GRANTED -> Unit
             FocusRequestOutcome.DELAYED, FocusRequestOutcome.FAILED -> {
+                pauseFadeJob?.cancel()
+                pauseFadeJob = null
+                pauseFadeMultiplier = 1.0f
                 pausedForTransientFocus = true
                 focusDuckMultiplier = 0.0f
+                syncPausedFlags()
                 playerMap.values.forEach { existingPlayer ->
                     try {
                         existingPlayer.pause()
@@ -499,7 +607,13 @@ class ExoPlayerMixer(
     override fun stopAll() {
         timerJob?.cancel()
         timerJob = null
+        activeTimerRemainingMs = 0L
+        timerDeadlineElapsedMs = 0L
         _remainingTimerSeconds.value = 0L
+
+        pauseFadeJob?.cancel()
+        pauseFadeJob = null
+        pauseFadeMultiplier = 1.0f
 
         envelopeJobs.values.forEach { it.cancel() }
         envelopeJobs.clear()
@@ -517,12 +631,14 @@ class ExoPlayerMixer(
         externalSynthActive = false
         externalSynthDescription = null
         pausedForTransientFocus = false
+        pausedByUser = false
+        syncPausedFlags()
         onTransientPauseChanged?.invoke(false)
         onExternalStopAll?.invoke()
         _isPlaying.value = false
         timerFadeMultiplier = 1.0f
         focusDuckMultiplier = 1.0f
-        _masterFadeMultiplier.value = 1.0f
+        _masterFadeMultiplier.value = _userMasterVolume.value.coerceIn(0.0f, 1.0f)
         unregisterNoisyReceiver()
         abandonAudioFocus()
         syncForegroundService()
@@ -531,13 +647,14 @@ class ExoPlayerMixer(
     override fun startSleepTimer(minutes: Int) {
         timerJob?.cancel()
         if (minutes <= 0) {
-            _remainingTimerSeconds.value = 0L
+            clearSleepTimerInternal()
             syncForegroundService()
             return
         }
 
         val totalSeconds = minutes * 60L
-        val deadlineElapsedMs = SystemClock.elapsedRealtime() + totalSeconds * 1000L
+        activeTimerRemainingMs = totalSeconds * 1000L
+        timerDeadlineElapsedMs = SystemClock.elapsedRealtime() + activeTimerRemainingMs
         _remainingTimerSeconds.value = totalSeconds
         timerFadeMultiplier = 1.0f
         syncEffectiveMasterMultiplier()
@@ -545,14 +662,27 @@ class ExoPlayerMixer(
 
         timerJob = coroutineScope.launch(Dispatchers.Main) {
             while (isActive) {
-                val remainingMs = (deadlineElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                if (pauseTimerWhenAudioPaused && (pausedByUser || pausedForTransientFocus)) {
+                    timerDeadlineElapsedMs = SystemClock.elapsedRealtime() + activeTimerRemainingMs
+                    delay(400L)
+                    continue
+                }
+
+                val remainingMs = (timerDeadlineElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                activeTimerRemainingMs = remainingMs
                 val secondsLeft = (remainingMs + 999L) / 1000L
                 if (_remainingTimerSeconds.value != secondsLeft) {
                     _remainingTimerSeconds.value = secondsLeft
                 }
 
-                if (remainingMs <= TIMER_FADE_MS) {
-                    timerFadeMultiplier = (remainingMs.toFloat() / TIMER_FADE_MS.toFloat()).coerceIn(0.0f, 1.0f)
+                val fadeMs = timerFadeOutMs.coerceAtLeast(1000L)
+                val nextFade = if (remainingMs <= fadeMs) {
+                    (remainingMs.toFloat() / fadeMs.toFloat()).coerceIn(0.0f, 1.0f)
+                } else {
+                    1.0f
+                }
+                if (timerFadeMultiplier != nextFade) {
+                    timerFadeMultiplier = nextFade
                     syncEffectiveMasterMultiplier()
                 }
 
@@ -569,6 +699,35 @@ class ExoPlayerMixer(
         }
     }
 
+    override fun extendSleepTimer(additionalMinutes: Int) {
+        if (additionalMinutes <= 0) return
+        if (timerJob?.isActive != true || activeTimerRemainingMs <= 0L) {
+            startSleepTimer(additionalMinutes)
+            return
+        }
+        val extraMs = additionalMinutes * 60_000L
+        activeTimerRemainingMs += extraMs
+        timerDeadlineElapsedMs = SystemClock.elapsedRealtime() + activeTimerRemainingMs
+        _remainingTimerSeconds.value = (activeTimerRemainingMs + 999L) / 1000L
+        if (activeTimerRemainingMs > timerFadeOutMs) {
+            timerFadeMultiplier = 1.0f
+            syncEffectiveMasterMultiplier()
+        }
+        syncForegroundService(forceWakeLockRefresh = true)
+    }
+
+    override fun setTimerFadeOutSeconds(seconds: Int) {
+        timerFadeOutMs = seconds.coerceIn(15, 120) * 1000L
+    }
+
+    override fun setPauseTimerWhenAudioPaused(enabled: Boolean) {
+        val wasPaused = pauseTimerWhenAudioPaused && (pausedByUser || pausedForTransientFocus)
+        pauseTimerWhenAudioPaused = enabled
+        if (wasPaused && !enabled && activeTimerRemainingMs > 0L) {
+            timerDeadlineElapsedMs = SystemClock.elapsedRealtime() + activeTimerRemainingMs
+        }
+    }
+
     override fun cancelSleepTimer() {
         clearSleepTimerInternal()
         syncForegroundService()
@@ -577,13 +736,20 @@ class ExoPlayerMixer(
     private fun clearSleepTimerInternal() {
         timerJob?.cancel()
         timerJob = null
+        activeTimerRemainingMs = 0L
+        timerDeadlineElapsedMs = 0L
         _remainingTimerSeconds.value = 0L
         timerFadeMultiplier = 1.0f
         syncEffectiveMasterMultiplier()
     }
 
     private fun syncEffectiveMasterMultiplier() {
-        _masterFadeMultiplier.value = (timerFadeMultiplier * focusDuckMultiplier).coerceIn(0.0f, 1.0f)
+        _masterFadeMultiplier.value = (
+            timerFadeMultiplier *
+                focusDuckMultiplier *
+                pauseFadeMultiplier *
+                _userMasterVolume.value
+            ).coerceIn(0.0f, 1.0f)
         applyVolumesToPlayers()
     }
 
@@ -598,10 +764,12 @@ class ExoPlayerMixer(
             registerNoisyReceiver()
         } else if (!anyPlaying && wasPlaying) {
             pausedForTransientFocus = false
+            pausedByUser = false
+            syncPausedFlags()
             onTransientPauseChanged?.invoke(false)
             unregisterNoisyReceiver()
             abandonAudioFocus()
-        } else if (anyPlaying && requestFocusIfMissing && !hasAudioFocus && !hasDelayedFocusRequest) {
+        } else if (anyPlaying && requestFocusIfMissing && !hasAudioFocus && !hasDelayedFocusRequest && !pausedByUser) {
             applyFocusOutcome(requestAudioFocusIfNeeded())
         }
     }
@@ -628,8 +796,8 @@ class ExoPlayerMixer(
             parts.add(synthDesc)
         }
         parts.addAll(active.map { it.sound.displayName })
-        val needsWakeLock = externalSynthActive || _remainingTimerSeconds.value > 0L
-        val isActivelyPlaying = parts.isNotEmpty() && !pausedForTransientFocus
+        val isActivelyPlaying = parts.isNotEmpty() && !pausedForTransientFocus && !pausedByUser
+        val needsWakeLock = (externalSynthActive && isActivelyPlaying) || _remainingTimerSeconds.value > 0L
         PlaybackService.updateNotification(
             context = context,
             activeCount = parts.size,
@@ -725,6 +893,7 @@ class ExoPlayerMixer(
     override fun release() {
         PlaybackControlBus.onStopAllRequested = null
         PlaybackControlBus.onResumeRequested = null
+        PlaybackControlBus.onPauseRequested = null
         stopAll()
     }
 }

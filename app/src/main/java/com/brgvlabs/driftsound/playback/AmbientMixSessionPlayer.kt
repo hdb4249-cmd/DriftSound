@@ -19,7 +19,8 @@ class AmbientMixSessionPlayer(
     looper: Looper,
     private val defaultTitle: String,
     private val onStopRequested: () -> Unit,
-    private val onResumeRequested: () -> Unit = {}
+    private val onResumeRequested: () -> Unit = {},
+    private val onPauseRequested: () -> Unit = onStopRequested
 ) : SimpleBasePlayer(looper) {
 
     private var activeCount: Int = 0
@@ -109,8 +110,7 @@ class AmbientMixSessionPlayer(
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         if (!playWhenReady) {
-            onStopRequested()
-            clearMixState()
+            onPauseRequested()
         } else if (activeCount > 0 && !isMixPlaying) {
             onResumeRequested()
         }

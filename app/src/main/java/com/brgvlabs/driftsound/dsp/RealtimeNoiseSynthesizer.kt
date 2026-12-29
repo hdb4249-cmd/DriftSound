@@ -204,14 +204,80 @@ class DspNoiseProcessor(
 }
 
 /**
- * Real-time low-latency streaming AudioTrack DSP synthesizer.
+ * Stereo decorrelated wrapper around two [DspNoiseProcessor] instances with optional
+ * slow wave LFO modulation sweeping the low-pass cutoff (~0.12 Hz) for organic breathing sound.
+ */
+class StereoDspNoiseProcessor(
+    private val sampleRate: Double = 44100.0,
+    leftSeed: Int = 2026,
+    rightSeed: Int = 4099
+) {
+    private val leftProcessor = DspNoiseProcessor(sampleRate = sampleRate, seed = leftSeed)
+    private val rightProcessor = DspNoiseProcessor(sampleRate = sampleRate, seed = rightSeed)
+    private var lfoPhase = 0.0
+    private var smoothedLfoBlend = 0.0
+
+    fun reset() {
+        leftProcessor.reset()
+        rightProcessor.reset()
+        lfoPhase = 0.0
+        smoothedLfoBlend = 0.0
+    }
+
+    fun processStereoBlock(
+        leftOut: FloatArray,
+        rightOut: FloatArray,
+        color: SynthNoiseColor,
+        targetHpfHz: Float,
+        targetLpfHz: Float,
+        targetGain: Float,
+        waveLfoEnabled: Boolean = false
+    ) {
+        require(leftOut.size == rightOut.size) { "Stereo output buffers must match length" }
+        val safeHpf = (if (targetHpfHz.isFinite()) targetHpfHz.toDouble() else 60.0).coerceIn(20.0, 4000.0)
+        val safeLpf = (if (targetLpfHz.isFinite()) targetLpfHz.toDouble() else 2800.0)
+            .coerceIn((safeHpf * 1.25).coerceAtLeast(150.0), 16000.0)
+        val safeGain = (if (targetGain.isFinite()) targetGain.toDouble() else 0.0).coerceIn(0.0, 1.0)
+
+        val blockSeconds = leftOut.size.toDouble() / sampleRate
+        val targetBlend = if (waveLfoEnabled) 1.0 else 0.0
+        smoothedLfoBlend += 0.14 * (targetBlend - smoothedLfoBlend)
+
+        // ~0.12 Hz slow breathing wave (~8.3s cycle)
+        lfoPhase += 2.0 * PI * 0.12 * blockSeconds
+        if (lfoPhase > 2.0 * PI) lfoPhase -= 2.0 * PI
+        val waveL = 0.5 - 0.5 * cos(lfoPhase)
+        val waveR = 0.5 - 0.5 * cos(lfoPhase - 0.45)
+
+        val minLpf = (safeHpf * 1.35).coerceAtLeast(180.0)
+        val lpfL = (safeLpf * (1.0 - smoothedLfoBlend * 0.48 * (1.0 - waveL))).coerceIn(minLpf, 16000.0).toFloat()
+        val lpfR = (safeLpf * (1.0 - smoothedLfoBlend * 0.48 * (1.0 - waveR))).coerceIn(minLpf, 16000.0).toFloat()
+        val gainL = (safeGain * (1.0 - smoothedLfoBlend * 0.18 * (1.0 - waveL))).toFloat()
+        val gainR = (safeGain * (1.0 - smoothedLfoBlend * 0.18 * (1.0 - waveR))).toFloat()
+
+        leftProcessor.processBlock(leftOut, color, targetHpfHz, lpfL, gainL)
+        rightProcessor.processBlock(rightOut, color, targetHpfHz, lpfR, gainR)
+
+        // Gentle 78/22 cross-mix keeps wide stereo spaciousness without harsh hard-panned hiss
+        for (i in leftOut.indices) {
+            val l = leftOut[i]
+            val r = rightOut[i]
+            leftOut[i] = l * 0.78f + r * 0.22f
+            rightOut[i] = r * 0.78f + l * 0.22f
+        }
+    }
+}
+
+/**
+ * Real-time low-latency streaming stereo AudioTrack DSP synthesizer.
  * Uses per-session stop tokens, non-blocking UI shutdown, click-free 10ms fade-out ramps,
- * and clean transient audio focus pause/resume.
+ * optional wave LFO modulation, and clean transient audio focus pause/resume.
  */
 class RealtimeNoiseSynthesizer {
 
     companion object {
         private const val SAMPLE_RATE = 44100
+        private const val CHANNELS = 2
         private const val CHUNK_SAMPLES = 1024
         private const val FADEOUT_SAMPLES = 441 // ~10ms anti-click ramp
     }
@@ -225,6 +291,7 @@ class RealtimeNoiseSynthesizer {
     @Volatile var highPassHz: Float = 60f
     @Volatile var lowPassHz: Float = 2800f
     @Volatile var volume: Float = 0.75f
+    @Volatile var waveLfoEnabled: Boolean = false
     @Volatile var masterFadeMultiplier: Float = 1.0f
     @Volatile var onUnexpectedStop: (() -> Unit)? = null
 
@@ -277,9 +344,9 @@ class RealtimeNoiseSynthesizer {
     private fun runAudioLoop(session: SynthSession) {
         val minBuf = AudioTrack.getMinBufferSize(
             SAMPLE_RATE,
-            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.CHANNEL_OUT_STEREO,
             AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(CHUNK_SAMPLES * 4)
+        ).coerceAtLeast(CHUNK_SAMPLES * CHANNELS * 4)
 
         var track: AudioTrack? = null
         var drainedFadeOut = false
@@ -295,7 +362,7 @@ class RealtimeNoiseSynthesizer {
                     AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                         .setSampleRate(SAMPLE_RATE)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                         .build()
                 )
                 .setBufferSizeInBytes(minBuf)
@@ -315,16 +382,17 @@ class RealtimeNoiseSynthesizer {
                 track.play()
             }
 
-            val processor = DspNoiseProcessor(sampleRate = SAMPLE_RATE.toDouble())
-            val floatBuf = FloatArray(CHUNK_SAMPLES)
-            val shortBuf = ShortArray(CHUNK_SAMPLES)
+            val processor = StereoDspNoiseProcessor(sampleRate = SAMPLE_RATE.toDouble())
+            val leftBuf = FloatArray(CHUNK_SAMPLES)
+            val rightBuf = FloatArray(CHUNK_SAMPLES)
+            val shortBuf = ShortArray(CHUNK_SAMPLES * CHANNELS)
             var writeFailed = false
 
             while (!session.stopRequested.get()) {
                 if (transientPaused.get()) {
                     if (!wasPaused) {
                         // Gentle 10ms fade-out before pausing on transient focus loss
-                        writeFadeOutChunk(track, processor, floatBuf, shortBuf)
+                        writeFadeOutChunk(track, processor, leftBuf, rightBuf, shortBuf)
                         try {
                             track.pause()
                             track.flush()
@@ -350,17 +418,21 @@ class RealtimeNoiseSynthesizer {
                 }
 
                 val effectiveGain = (volume * masterFadeMultiplier).coerceIn(0f, 1f)
-                processor.processBlock(
-                    output = floatBuf,
+                processor.processStereoBlock(
+                    leftOut = leftBuf,
+                    rightOut = rightBuf,
                     color = noiseColor,
                     targetHpfHz = highPassHz,
                     targetLpfHz = lowPassHz,
-                    targetGain = effectiveGain
+                    targetGain = effectiveGain,
+                    waveLfoEnabled = waveLfoEnabled
                 )
+                var pos = 0
                 for (i in 0 until CHUNK_SAMPLES) {
-                    shortBuf[i] = (floatBuf[i] * 32767.0f).toInt().coerceIn(-32768, 32767).toShort()
+                    shortBuf[pos++] = (leftBuf[i] * 32767.0f).toInt().coerceIn(-32768, 32767).toShort()
+                    shortBuf[pos++] = (rightBuf[i] * 32767.0f).toInt().coerceIn(-32768, 32767).toShort()
                 }
-                val written = track.write(shortBuf, 0, CHUNK_SAMPLES)
+                val written = track.write(shortBuf, 0, shortBuf.size)
                 if (written < 0) {
                     writeFailed = true
                     break
@@ -369,7 +441,7 @@ class RealtimeNoiseSynthesizer {
 
             // Click-free ~10ms linear fade-out before stopping the AudioTrack (skip if write already failed)
             if (!wasPaused && !writeFailed && track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                drainedFadeOut = writeFadeOutChunk(track, processor, floatBuf, shortBuf)
+                drainedFadeOut = writeFadeOutChunk(track, processor, leftBuf, rightBuf, shortBuf)
             }
         } catch (_: Exception) {
             // Ensure audio errors never crash the app
@@ -377,7 +449,7 @@ class RealtimeNoiseSynthesizer {
             val stoppedUnexpectedly = !session.stopRequested.get()
             currentSessionRef.compareAndSet(session, null)
             session.trackRef.compareAndSet(track, null)
-            val drainSleepMs = (minBuf.toLong() * 1000L / (SAMPLE_RATE.toLong() * 2L)).coerceIn(25L, 120L)
+            val drainSleepMs = (minBuf.toLong() * 1000L / (SAMPLE_RATE.toLong() * CHANNELS * 2L)).coerceIn(25L, 120L)
             try {
                 if (drainedFadeOut) {
                     // Let AudioTrack drain the written 10ms fade-out ramp before native sink teardown
@@ -399,24 +471,29 @@ class RealtimeNoiseSynthesizer {
 
     private fun writeFadeOutChunk(
         track: AudioTrack,
-        processor: DspNoiseProcessor,
-        floatBuf: FloatArray,
+        processor: StereoDspNoiseProcessor,
+        leftBuf: FloatArray,
+        rightBuf: FloatArray,
         shortBuf: ShortArray
     ): Boolean {
         return try {
             val effectiveGain = (volume * masterFadeMultiplier).coerceIn(0f, 1f)
-            processor.processBlock(
-                output = floatBuf,
+            processor.processStereoBlock(
+                leftOut = leftBuf,
+                rightOut = rightBuf,
                 color = noiseColor,
                 targetHpfHz = highPassHz,
                 targetLpfHz = lowPassHz,
-                targetGain = effectiveGain
+                targetGain = effectiveGain,
+                waveLfoEnabled = waveLfoEnabled
             )
+            var pos = 0
             for (i in 0 until FADEOUT_SAMPLES) {
                 val ramp = 1.0f - (i.toFloat() / FADEOUT_SAMPLES.toFloat())
-                shortBuf[i] = (floatBuf[i] * ramp * 32767.0f).toInt().coerceIn(-32768, 32767).toShort()
+                shortBuf[pos++] = (leftBuf[i] * ramp * 32767.0f).toInt().coerceIn(-32768, 32767).toShort()
+                shortBuf[pos++] = (rightBuf[i] * ramp * 32767.0f).toInt().coerceIn(-32768, 32767).toShort()
             }
-            track.write(shortBuf, 0, FADEOUT_SAMPLES) >= 0
+            track.write(shortBuf, 0, FADEOUT_SAMPLES * CHANNELS) >= 0
         } catch (_: Exception) {
             false
         }

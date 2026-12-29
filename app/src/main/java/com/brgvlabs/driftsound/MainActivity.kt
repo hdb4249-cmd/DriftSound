@@ -16,19 +16,31 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Equalizer
@@ -36,6 +48,7 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -43,6 +56,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -53,6 +67,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -60,11 +75,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import java.util.Locale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -184,6 +201,9 @@ fun DriftSoundApp(
     val appearance by viewModel.appearanceSettings.collectAsStateWithLifecycle()
     val isSleepModeActive by viewModel.isSleepModeActive.collectAsStateWithLifecycle()
     val activeMix by viewModel.activeMix.collectAsStateWithLifecycle()
+    val isPaused by viewModel.isPaused.collectAsStateWithLifecycle()
+    val isTransientlyPaused by viewModel.isTransientlyPaused.collectAsStateWithLifecycle()
+    val userMasterVolume by viewModel.userMasterVolume.collectAsStateWithLifecycle()
     val selectedVisualScene by viewModel.selectedVisualScene.collectAsStateWithLifecycle()
     val visualIntensity by viewModel.visualIntensity.collectAsStateWithLifecycle()
     val breathingGuideEnabled by viewModel.breathingGuideEnabled.collectAsStateWithLifecycle()
@@ -191,6 +211,13 @@ fun DriftSoundApp(
     val timerSecondsLeft by viewModel.timerRemainingSeconds.collectAsStateWithLifecycle()
     val isStudioPassActive by viewModel.isStudioPassActive.collectAsStateWithLifecycle()
     val studioPassRemainingMillis by viewModel.studioPassRemainingMillis.collectAsStateWithLifecycle()
+    val effectiveAppearance = remember(appearance, isStudioPassActive) {
+        if (StudioPassPolicy.isThemeLocked(appearance.gradientTheme, isStudioPassActive)) {
+            appearance.copy(gradientTheme = SleepGradientTheme.MIDNIGHT_AURORA)
+        } else {
+            appearance
+        }
+    }
 
     val canRequestAds by consentAndAdsManager.canRequestAds.collectAsStateWithLifecycle()
     val isPrivacyOptionsRequired by consentAndAdsManager.isPrivacyOptionsRequired.collectAsStateWithLifecycle()
@@ -212,6 +239,12 @@ fun DriftSoundApp(
     val earnedSnackbarMsg = stringResource(R.string.studio_pass_earned_snackbar)
     val privacyPolicyMissingMsg = stringResource(R.string.settings_privacy_policy_missing)
     val privacyOptionsErrorMsg = stringResource(R.string.settings_privacy_error)
+
+    LaunchedEffect(viewModel) {
+        viewModel.snackbarEvents.collect { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
 
     LaunchedEffect(canRequestAds) {
         rewardedAdManager.updateCanRequestAds(canRequestAds)
@@ -248,7 +281,7 @@ fun DriftSoundApp(
         params.screenBrightness = if (safeBrightness >= 0.98f) {
             WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         } else {
-            safeBrightness.coerceIn(0.08f, 1.0f)
+            safeBrightness.coerceIn(0.15f, 1.0f)
         }
         window.attributes = params
     }
@@ -307,20 +340,30 @@ fun DriftSoundApp(
         }
     }
 
-    CompositionLocalProvider(LocalSleepAppearance provides appearance) {
+    CompositionLocalProvider(LocalSleepAppearance provides effectiveAppearance) {
     Box(modifier = Modifier.fillMaxSize()) {
         // Pure OLED black + optional soothing animated gradient backdrop across the whole app
         AnimatedSleepGradientBackground(
-            enabled = appearance.animatedGradientEnabled && currentRoute != NavRoute.Visuals.route && !isSleepModeActive,
-            oledPureBlack = appearance.oledPureBlack,
-            gradientTheme = appearance.gradientTheme,
+            enabled = effectiveAppearance.animatedGradientEnabled && currentRoute != NavRoute.Visuals.route && !isSleepModeActive,
+            oledPureBlack = effectiveAppearance.oledPureBlack,
+            gradientTheme = effectiveAppearance.gradientTheme,
             isAudioActive = anyAudioActive,
+            isPaused = isPaused,
             modifier = Modifier.fillMaxSize()
         )
 
         val showBannerOnRoute = currentRoute == NavRoute.Home.route ||
             currentRoute == NavRoute.Mixer.route ||
             currentRoute == NavRoute.Stats.route
+        val showMiniPlayerOnRoute = anyAudioActive && !isSleepModeActive &&
+            (currentRoute == NavRoute.Synth.route || currentRoute == NavRoute.Settings.route)
+        val activeCount = activeMix.size + if (synthState.isPlaying) 1 else 0
+        val activeSummary = remember(activeMix, synthState.isPlaying, synthState.noiseColor) {
+            buildList {
+                if (synthState.isPlaying) add("${synthState.noiseColor.label} Synth")
+                addAll(activeMix.values.map { it.sound.displayName })
+            }.joinToString(" • ")
+        }
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -328,6 +371,17 @@ fun DriftSoundApp(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 Column {
+                    if (showMiniPlayerOnRoute) {
+                        MiniNowPlayingBar(
+                            activeCount = activeCount,
+                            summary = activeSummary,
+                            isPaused = isPaused,
+                            timerSecondsLeft = timerSecondsLeft,
+                            onOpenMixer = { navigateToTab(NavRoute.Mixer.route) },
+                            onTogglePauseResume = { viewModel.togglePauseResume() },
+                            onStopAll = { viewModel.stopAllPlayback() }
+                        )
+                    }
                     AdBannerBar(
                         canRequestAds = canRequestAds,
                         visible = showBannerOnRoute && !isStudioPassActive && !isSleepModeActive
@@ -472,7 +526,7 @@ fun DriftSoundApp(
         } else null
         BedsideSleepModeOverlay(
             visible = isSleepModeActive,
-            appearance = appearance,
+            appearance = effectiveAppearance,
             activeMix = activeMix,
             selectedScene = selectedVisualScene,
             visualIntensity = visualIntensity,
@@ -480,19 +534,25 @@ fun DriftSoundApp(
             isSynthPlaying = synthState.isPlaying,
             synthSummary = synthSummary,
             timerSecondsLeft = timerSecondsLeft,
+            isPaused = isPaused,
+            isTransientlyPaused = isTransientlyPaused,
+            masterVolume = userMasterVolume,
+            onMasterVolumeChange = { viewModel.setMasterVolume(it) },
+            onTogglePauseResume = { viewModel.togglePauseResume() },
             onSelectVisualScene = { viewModel.selectVisualScene(it) },
             onToggleBreathingGuide = { viewModel.toggleBreathingGuide() },
             onBrightnessChange = { viewModel.setNightBrightness(it) },
             onWarmEyeCareChange = { viewModel.setWarmEyeCareTint(it) },
             onGradientThemeSelected = handleGradientThemeSelected,
             onOpenTimerDialog = { showSleepTimerDialog = true },
+            onExtendTimer = { mins -> viewModel.extendSleepTimer(mins) },
             onStopAll = { viewModel.stopAllPlayback() },
             onExitSleepMode = { viewModel.setSleepModeActive(false) },
             isStudioPassActive = isStudioPassActive
         )
 
         // Global non-blocking Warm Eye-Care Blue-Light Filter Overlay
-        val warmAlpha = computeWarmEyeCareAlpha(appearance.warmEyeCareTint)
+        val warmAlpha = computeWarmEyeCareAlpha(effectiveAppearance.warmEyeCareTint)
         if (warmAlpha > 0.005f) {
             Box(
                 modifier = Modifier
@@ -502,7 +562,7 @@ fun DriftSoundApp(
         }
 
         // Calibrated software dim scrim (supplements hardware brightness only below 55% to prevent double-dimming)
-        val dimAlpha = computeNightDimScrimAlpha(appearance.nightBrightness)
+        val dimAlpha = computeNightDimScrimAlpha(effectiveAppearance.nightBrightness)
         if (dimAlpha > 0.01f) {
             Box(
                 modifier = Modifier
@@ -514,7 +574,7 @@ fun DriftSoundApp(
 
     if (showNightDisplayDialog) {
         NightDisplayDialog(
-            appearance = appearance,
+            appearance = effectiveAppearance,
             onOledToggle = { viewModel.setOledPureBlack(it) },
             onAnimatedGradientToggle = { viewModel.setAnimatedGradientEnabled(it) },
             onBrightnessChange = { viewModel.setNightBrightness(it) },
@@ -533,7 +593,8 @@ fun DriftSoundApp(
             onCancelTimer = { viewModel.cancelSleepTimer() },
             onDismiss = { showSleepTimerDialog = false },
             isStudioPassActive = isStudioPassActive,
-            onRequestStudioPass = requestStudioPass
+            onRequestStudioPass = requestStudioPass,
+            onExtendTimer = { mins -> viewModel.extendSleepTimer(mins) }
         )
     }
 
@@ -580,6 +641,109 @@ fun DriftSoundApp(
             }
         )
     }
+    }
+}
+
+@Composable
+private fun MiniNowPlayingBar(
+    activeCount: Int,
+    summary: String,
+    isPaused: Boolean,
+    timerSecondsLeft: Long,
+    onOpenMixer: () -> Unit,
+    onTogglePauseResume: () -> Unit,
+    onStopAll: () -> Unit
+) {
+    Surface(
+        onClick = onOpenMixer,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .testTag("mini_now_playing_bar")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (isPaused) {
+                            stringResource(R.string.label_paused)
+                        } else {
+                            pluralStringResource(R.plurals.mini_player_playing_count, activeCount, activeCount)
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isPaused) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+                    )
+                    if (timerSecondsLeft > 0L) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Timer,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = String.format(Locale.US, "%02d:%02d", timerSecondsLeft / 60, timerSecondsLeft % 60),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
+                        }
+                    }
+                }
+                if (summary.isNotBlank()) {
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onTogglePauseResume,
+                    modifier = Modifier.testTag("mini_player_pause_resume")
+                ) {
+                    Icon(
+                        imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                        contentDescription = stringResource(
+                            if (isPaused) R.string.action_resume else R.string.action_pause
+                        ),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+                IconButton(
+                    onClick = onStopAll,
+                    modifier = Modifier.testTag("mini_player_stop")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Stop,
+                        contentDescription = stringResource(R.string.cd_stop_audio),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 }
 
