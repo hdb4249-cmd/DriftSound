@@ -99,6 +99,7 @@ import com.brgvlabs.driftsound.ui.components.BedsideSleepModeOverlay
 import com.brgvlabs.driftsound.ui.components.LocalSleepAppearance
 import com.brgvlabs.driftsound.ui.components.NightDisplayDialog
 import com.brgvlabs.driftsound.ui.components.SleepTimerDialog
+import com.brgvlabs.driftsound.ui.components.SplashSequenceOverlay
 import com.brgvlabs.driftsound.ui.components.computeNightDimScrimAlpha
 import com.brgvlabs.driftsound.ui.components.computeWarmEyeCareAlpha
 import com.brgvlabs.driftsound.ui.screens.HomeScreen
@@ -131,19 +132,33 @@ class MainActivity : ComponentActivity() {
 
         consentAndAdsManager = ConsentAndAdsManager.getInstance(applicationContext)
         rewardedAdManager = RewardedAdManager(applicationContext)
-        consentAndAdsManager.gatherConsentAndInitAds(this)
 
         setContent {
             val appearance by soundViewModel.appearanceSettings.collectAsStateWithLifecycle()
+            val showSplash by soundViewModel.showSplash.collectAsStateWithLifecycle()
+
+            LaunchedEffect(showSplash) {
+                if (!showSplash) {
+                    consentAndAdsManager.gatherConsentAndInitAds(this@MainActivity)
+                }
+            }
+
             DriftSoundTheme(
                 oledPureBlack = appearance.oledPureBlack
             ) {
-                DriftSoundApp(
-                    viewModel = soundViewModel,
-                    consentAndAdsManager = consentAndAdsManager,
-                    rewardedAdManager = rewardedAdManager,
-                    onRequestNotificationPermission = ::checkAndRequestNotificationPermission
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    DriftSoundApp(
+                        viewModel = soundViewModel,
+                        consentAndAdsManager = consentAndAdsManager,
+                        rewardedAdManager = rewardedAdManager,
+                        onRequestNotificationPermission = ::checkAndRequestNotificationPermission
+                    )
+                    if (showSplash) {
+                        SplashSequenceOverlay(
+                            onFinished = { soundViewModel.markSplashFinished() }
+                        )
+                    }
+                }
             }
         }
     }

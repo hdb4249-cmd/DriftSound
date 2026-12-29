@@ -130,6 +130,13 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     private val _isSleepModeActive = MutableStateFlow(false)
     val isSleepModeActive: StateFlow<Boolean> = _isSleepModeActive.asStateFlow()
 
+    private val _showSplash = MutableStateFlow(true)
+    val showSplash: StateFlow<Boolean> = _showSplash.asStateFlow()
+
+    fun markSplashFinished() {
+        _showSplash.value = false
+    }
+
     private val _pendingBrightness = MutableStateFlow<Float?>(null)
     private val _pendingWarmTint = MutableStateFlow<Float?>(null)
     private val _pendingVisualIntensity = MutableStateFlow<Float?>(null)
