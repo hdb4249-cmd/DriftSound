@@ -66,14 +66,14 @@ import com.brgvlabs.driftsound.ui.theme.PlusJakartaFontFamily
 import kotlin.math.PI
 import kotlin.math.sin
 
-// Total combined duration for both splash screens stays strictly under 2.5 seconds (2,380 ms).
-private const val TOTAL_SPLASH_MS = 2380f
-private const val STUDIO_FADE_OUT_START_MS = 1040f
-private const val STUDIO_FADE_OUT_END_MS = 1220f
-private const val APP_FADE_IN_START_MS = 1060f
-private const val APP_FADE_IN_END_MS = 1240f
-private const val APP_EXIT_START_MS = 2160f
-private const val APP_EXIT_END_MS = 2380f
+// Each splash screen displays comfortably for ~2.2s (under 2.5s each), overlapping softly into a 4.25s total sequence.
+private const val TOTAL_SPLASH_MS = 4250f
+private const val STUDIO_FADE_OUT_START_MS = 1920f
+private const val STUDIO_FADE_OUT_END_MS = 2180f
+private const val APP_FADE_IN_START_MS = 1980f
+private const val APP_FADE_IN_END_MS = 2240f
+private const val APP_EXIT_START_MS = 3920f
+private const val APP_EXIT_END_MS = 4250f
 
 private val EaseDraw = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)
 private val EaseReveal = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
@@ -125,9 +125,9 @@ private val SPLASH_STARS = listOf(
 
 /**
  * Sequential dual splash screen overlay:
- * 1) BRGV labs studio splash (~1.2s)
- * 2) DriftSound OLED app splash (~1.2s)
- * Combined duration completes in 2.38s (under the 2.5s cap), with tap-to-skip support.
+ * 1) BRGV labs studio splash (~2.2s)
+ * 2) DriftSound OLED app splash (~2.3s)
+ * Overlapping crossfade brings total sequence to 4.25s, with tap-to-skip support.
  */
 @Composable
 fun SplashSequenceOverlay(
@@ -218,17 +218,17 @@ private fun BrgvLabsSplashContent(
     val brandSecondary = stringResource(R.string.splash_studio_secondary)
     val taglineText = stringResource(R.string.splash_studio_tagline)
 
-    val glowIn = progress(localMs, 20f, 360f, EaseReveal)
-    val glowPulse = if (localMs > 560f) {
-        0.90f + 0.10f * sin(((localMs - 560f) / 680f) * PI).toFloat()
+    val glowIn = progress(localMs, 30f, 440f, EaseReveal)
+    val glowPulse = if (localMs > 860f) {
+        0.90f + 0.10f * sin(((localMs - 860f) / 1100f) * PI).toFloat()
     } else 1f
-    val dotPop = progress(localMs, 20f, 260f, EasePop)
-    val outerDraw = progress(localMs, 60f, 460f, EaseDraw)
-    val innerDraw = progress(localMs, 180f, 560f, EaseDraw)
-    val innerFill = progress(localMs, 380f, 620f, EaseReveal)
-    val settleProgress = progress(localMs, 480f, 800f, EaseReveal)
-    val titleProgress = progress(localMs, 520f, 840f, EaseReveal)
-    val tagProgress = progress(localMs, 640f, 920f, EaseReveal)
+    val dotPop = progress(localMs, 30f, 340f, EasePop)
+    val outerDraw = progress(localMs, 120f, 720f, EaseDraw)
+    val innerDraw = progress(localMs, 320f, 860f, EaseDraw)
+    val innerFill = progress(localMs, 620f, 960f, EaseReveal)
+    val settleProgress = progress(localMs, 780f, 1220f, EaseReveal)
+    val titleProgress = progress(localMs, 880f, 1300f, EaseReveal)
+    val tagProgress = progress(localMs, 1060f, 1460f, EaseReveal)
 
     BoxWithConstraints(
         modifier = modifier
@@ -519,14 +519,14 @@ private fun DriftSoundSplashContent(
     val appSecondary = stringResource(R.string.splash_app_secondary)
     val taglineText = stringResource(R.string.splash_app_tagline)
 
-    val auroraIn = progress(localMs, 0f, 320f, EaseReveal)
-    val moonPop = progress(localMs, 40f, 360f, EasePop)
-    val wave1Draw = progress(localMs, 160f, 460f, EaseDraw)
-    val wave2Draw = progress(localMs, 280f, 580f, EaseDraw)
-    val rippleProgress = progress(localMs, 500f, 1020f, EaseReveal)
-    val settleProgress = progress(localMs, 420f, 740f, EaseReveal)
-    val titleProgress = progress(localMs, 460f, 760f, EaseReveal)
-    val tagProgress = progress(localMs, 580f, 860f, EaseReveal)
+    val auroraIn = progress(localMs, 0f, 420f, EaseReveal)
+    val moonPop = progress(localMs, 80f, 520f, EasePop)
+    val wave1Draw = progress(localMs, 260f, 680f, EaseDraw)
+    val wave2Draw = progress(localMs, 420f, 840f, EaseDraw)
+    val rippleProgress = progress(localMs, 680f, 1420f, EaseReveal)
+    val settleProgress = progress(localMs, 680f, 1120f, EaseReveal)
+    val titleProgress = progress(localMs, 760f, 1180f, EaseReveal)
+    val tagProgress = progress(localMs, 940f, 1340f, EaseReveal)
 
     BoxWithConstraints(
         modifier = modifier
