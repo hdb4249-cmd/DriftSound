@@ -34,17 +34,39 @@ data class SynthUiState(
     val waveLfoEnabled: Boolean = false
 )
 
-private class ActiveSessionMeta(
+internal class ActiveSessionMeta(
     val soundId: String,
     val soundName: String,
     val category: String,
     @Volatile var startedAtMillis: Long,
-    @Volatile var startedAtElapsedRealtimeMs: Long,
+    @Volatile var activeSegmentStartElapsedMs: Long,
+    @Volatile var accumulatedActiveMs: Long = 0L,
+    @Volatile var isSegmentPaused: Boolean = false,
     val writeMutex: Mutex = Mutex(),
+    @Volatile var sessionEpoch: Int = 0,
     @Volatile var persistedRowId: Int = 0,
     var lastPersistedDurationSeconds: Long = 0L,
     var isFinalized: Boolean = false
-)
+) {
+    fun onPauseChanged(paused: Boolean, nowElapsedMs: Long) {
+        if (paused && !isSegmentPaused) {
+            accumulatedActiveMs += (nowElapsedMs - activeSegmentStartElapsedMs).coerceAtLeast(0L)
+            isSegmentPaused = true
+        } else if (!paused && isSegmentPaused) {
+            activeSegmentStartElapsedMs = nowElapsedMs
+            isSegmentPaused = false
+        }
+    }
+
+    fun effectiveDurationSeconds(nowElapsedMs: Long): Long {
+        val currentSegmentMs = if (isSegmentPaused) {
+            0L
+        } else {
+            (nowElapsedMs - activeSegmentStartElapsedMs).coerceAtLeast(0L)
+        }
+        return (accumulatedActiveMs + currentSegmentMs) / 1000L
+    }
+}
 
 /**
  * Process-scoped playback controller that owns the audio engines, real-time DSP synthesizer,
@@ -144,6 +166,7 @@ class PlaybackSessionManager private constructor(appContext: Context) {
             playerEngine.activeMixState.collect { currentMix ->
                 val nowWallMs = System.currentTimeMillis()
                 val nowElapsedMs = SystemClock.elapsedRealtime()
+                val currentlyPaused = playerEngine.isPaused.value
                 val activeIds = currentMix.keys
 
                 val stoppedIds = activeSessionStarts.keys
@@ -165,11 +188,21 @@ class PlaybackSessionManager private constructor(appContext: Context) {
                             soundName = state.sound.displayName,
                             category = state.sound.category,
                             startedAtMillis = nowWallMs,
-                            startedAtElapsedRealtimeMs = nowElapsedMs
+                            activeSegmentStartElapsedMs = nowElapsedMs,
+                            isSegmentPaused = currentlyPaused
                         )
                     }
                 }
                 syncSessionCheckpointLoop()
+            }
+        }
+
+        playbackScope.launch {
+            playerEngine.isPaused.collect { paused ->
+                val nowElapsedMs = SystemClock.elapsedRealtime()
+                activeSessionStarts.values.forEach { meta ->
+                    meta.onPauseChanged(paused, nowElapsedMs)
+                }
             }
         }
 
@@ -206,17 +239,17 @@ class PlaybackSessionManager private constructor(appContext: Context) {
         completedWithTimer: Boolean,
         isFinal: Boolean
     ) {
-        val initialDurationSec = ((endedAtElapsedMs - meta.startedAtElapsedRealtimeMs) / 1000L).coerceAtLeast(0L)
-        if (initialDurationSec < MIN_LOGGED_SESSION_SECONDS) return
+        val snapshotDurationSec = meta.effectiveDurationSeconds(endedAtElapsedMs)
+        val snapshotEpoch = meta.sessionEpoch
+        if (snapshotDurationSec < MIN_LOGGED_SESSION_SECONDS) return
         ioScope.launch {
             withContext(NonCancellable) {
                 meta.writeMutex.withLock {
-                    if (meta.isFinalized) return@withLock
-                    val durationSec = ((endedAtElapsedMs - meta.startedAtElapsedRealtimeMs) / 1000L).coerceAtLeast(0L)
-                    if (durationSec < MIN_LOGGED_SESSION_SECONDS) return@withLock
-                    if (!isFinal && durationSec <= meta.lastPersistedDurationSeconds) return@withLock
+                    if (meta.isFinalized || meta.sessionEpoch != snapshotEpoch) return@withLock
+                    if (snapshotDurationSec < MIN_LOGGED_SESSION_SECONDS) return@withLock
+                    if (!isFinal && snapshotDurationSec <= meta.lastPersistedDurationSeconds) return@withLock
 
-                    val safeDuration = maxOf(durationSec, meta.lastPersistedDurationSeconds)
+                    val safeDuration = maxOf(snapshotDurationSec, meta.lastPersistedDurationSeconds)
                     runCatching {
                         val existingId = meta.persistedRowId
                         val rowId = soundDao.insertUsageSession(
@@ -251,16 +284,20 @@ class PlaybackSessionManager private constructor(appContext: Context) {
     suspend fun resetActiveSessionCheckpoints() = withContext(NonCancellable) {
         val nowWallMs = System.currentTimeMillis()
         val nowElapsedMs = SystemClock.elapsedRealtime()
+        val currentlyPaused = playerEngine.isPaused.value
         val snapshot = withContext(Dispatchers.Main.immediate) {
             activeSessionStarts.values.toList()
         }
         snapshot.forEach { meta ->
             meta.writeMutex.withLock {
                 if (!meta.isFinalized) {
+                    meta.sessionEpoch++
                     meta.persistedRowId = 0
                     meta.lastPersistedDurationSeconds = 0L
                     meta.startedAtMillis = nowWallMs
-                    meta.startedAtElapsedRealtimeMs = nowElapsedMs
+                    meta.activeSegmentStartElapsedMs = nowElapsedMs
+                    meta.accumulatedActiveMs = 0L
+                    meta.isSegmentPaused = currentlyPaused
                 }
             }
         }
@@ -279,7 +316,8 @@ class PlaybackSessionManager private constructor(appContext: Context) {
             soundName = nextName,
             category = nextCategory,
             startedAtMillis = System.currentTimeMillis(),
-            startedAtElapsedRealtimeMs = SystemClock.elapsedRealtime()
+            activeSegmentStartElapsedMs = SystemClock.elapsedRealtime(),
+            isSegmentPaused = playerEngine.isPaused.value
         )
         syncSessionCheckpointLoop()
     }

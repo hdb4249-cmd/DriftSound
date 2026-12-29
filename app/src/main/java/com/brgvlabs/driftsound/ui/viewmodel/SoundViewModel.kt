@@ -29,6 +29,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -41,7 +44,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -128,12 +130,26 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     private val _isSleepModeActive = MutableStateFlow(false)
     val isSleepModeActive: StateFlow<Boolean> = _isSleepModeActive.asStateFlow()
 
-    val appearanceSettings: StateFlow<SleepAppearanceSettings> = preferencesStore.settingsFlow
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = SleepAppearanceSettings()
+    private val _pendingBrightness = MutableStateFlow<Float?>(null)
+    private val _pendingWarmTint = MutableStateFlow<Float?>(null)
+    private val _pendingVisualIntensity = MutableStateFlow<Float?>(null)
+
+    val appearanceSettings: StateFlow<SleepAppearanceSettings> = combine(
+        preferencesStore.settingsFlow,
+        _pendingBrightness,
+        _pendingWarmTint,
+        _pendingVisualIntensity
+    ) { base, brightnessOverride, warmOverride, intensityOverride ->
+        base.copy(
+            nightBrightness = brightnessOverride ?: base.nightBrightness,
+            warmEyeCareTint = warmOverride ?: base.warmEyeCareTint,
+            visualIntensity = intensityOverride ?: base.visualIntensity
         )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = SleepAppearanceSettings()
+    )
 
     private val _studioPassUntilMillis = MutableStateFlow(0L)
     private val _studioPassNowMillis = MutableStateFlow(System.currentTimeMillis())
@@ -168,15 +184,13 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         )
 
     private val _searchAudioResults = MutableStateFlow<List<SoundEntity>>(emptyList())
-    val remoteSearchResultCount: StateFlow<Int> = _searchAudioResults
-        .map { it.size }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = 0
-        )
     private var searchDebounceJob: Job? = null
     private var mixLaunchJob: Job? = null
+    private var startupPrewarmJob: Job? = null
+    private var brightnessPersistJob: Job? = null
+    private var warmTintPersistJob: Job? = null
+    private var visualIntensityPersistJob: Job? = null
+    private var masterVolumePersistJob: Job? = null
     private val activeCacheJobs = ConcurrentHashMap<String, Job>()
     private val activeToggleJobs = ConcurrentHashMap<String, Job>()
 
@@ -234,6 +248,22 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = SoundRepositoryImpl.CORE_SOUNDS
     )
 
+    val remoteSearchResultCount: StateFlow<Int> = combine(
+        _searchAudioResults,
+        filteredSounds
+    ) { remoteResults, visibleSounds ->
+        if (remoteResults.isEmpty()) {
+            0
+        } else {
+            val remoteIds = remoteResults.asSequence().map { it.id }.toHashSet()
+            visibleSounds.count { it.id in remoteIds }
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = 0
+    )
+
     val activeMix: StateFlow<Map<String, ActiveSoundState>> = playerEngine.activeMixState
     val isPlaying: StateFlow<Boolean> = playerEngine.isPlaying
     val isPaused: StateFlow<Boolean> = playerEngine.isPaused
@@ -267,7 +297,11 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                 initialValue = emptyList()
             )
 
+    @Volatile
     private var masterVolumeHydrated = false
+
+    @Volatile
+    private var waveLfoHydrated = false
 
     init {
         viewModelScope.launch {
@@ -279,7 +313,9 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                     _curatedBackdrops.value = CuratedVisualBackdrops.backdropsForScene(scene)
                     _currentBackdropIndex.value = 0
                 }
-                _visualIntensity.value = settings.visualIntensity
+                if (_pendingVisualIntensity.value == null) {
+                    _visualIntensity.value = settings.visualIntensity
+                }
                 _breathingGuideEnabled.value = settings.breathingGuideEnabled
                 _showPhotoBackdrop.value = settings.showPhotoBackdrop
                 playerEngine.setTimerFadeOutSeconds(settings.timerFadeOutSeconds)
@@ -287,6 +323,10 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                 if (!masterVolumeHydrated) {
                     masterVolumeHydrated = true
                     playerEngine.setMasterVolume(settings.userMasterVolume)
+                }
+                if (!waveLfoHydrated) {
+                    waveLfoHydrated = true
+                    sessionManager.setSynthWaveLfoEnabled(settings.synthWaveLfoEnabled)
                 }
             }
         }
@@ -360,7 +400,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        viewModelScope.launch(Dispatchers.IO) {
+        startupPrewarmJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 repository.initializeCatalog()
             } catch (e: CancellationException) {
@@ -427,7 +467,13 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSynthVolume(volume: Float) = sessionManager.setSynthVolume(volume)
 
-    fun setSynthWaveLfoEnabled(enabled: Boolean) = sessionManager.setSynthWaveLfoEnabled(enabled)
+    fun setSynthWaveLfoEnabled(enabled: Boolean) {
+        waveLfoHydrated = true
+        sessionManager.setSynthWaveLfoEnabled(enabled)
+        viewModelScope.launch {
+            preferencesStore.setSynthWaveLfoEnabled(enabled)
+        }
+    }
 
     fun applySynthFrequencyProfile(
         color: SynthNoiseColor,
@@ -448,7 +494,8 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                         noiseColor = s.noiseColor.name,
                         highPassHz = s.highPassHz,
                         lowPassHz = s.lowPassHz,
-                        volume = s.volume
+                        volume = s.volume,
+                        waveLfoEnabled = s.waveLfoEnabled
                     )
                 )
                 _snackbarEvents.tryEmit(
@@ -471,6 +518,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         val safeHpf = if (preset.highPassHz.isFinite()) preset.highPassHz else 60f
         val safeLpf = if (preset.lowPassHz.isFinite()) preset.lowPassHz else 2800f
         setSynthVolume(safeVolume)
+        setSynthWaveLfoEnabled(preset.waveLfoEnabled)
         applySynthFrequencyProfile(
             color = color,
             hpfHz = safeHpf,
@@ -670,8 +718,14 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         if (!value.isFinite()) return
         val clamped = value.coerceIn(0.15f, 1.0f)
         _visualIntensity.value = clamped
-        viewModelScope.launch {
+        _pendingVisualIntensity.value = clamped
+        visualIntensityPersistJob?.cancel()
+        visualIntensityPersistJob = viewModelScope.launch {
+            delay(180L)
             preferencesStore.setVisualIntensity(clamped)
+            if (_pendingVisualIntensity.value == clamped) {
+                _pendingVisualIntensity.value = null
+            }
         }
     }
 
@@ -690,16 +744,28 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     fun setNightBrightness(brightness: Float) {
         if (!brightness.isFinite()) return
         val clamped = brightness.coerceIn(0.15f, 1.0f)
-        viewModelScope.launch {
+        _pendingBrightness.value = clamped
+        brightnessPersistJob?.cancel()
+        brightnessPersistJob = viewModelScope.launch {
+            delay(180L)
             preferencesStore.setNightBrightness(clamped)
+            if (_pendingBrightness.value == clamped) {
+                _pendingBrightness.value = null
+            }
         }
     }
 
     fun setWarmEyeCareTint(tint: Float) {
         if (!tint.isFinite()) return
         val clamped = tint.coerceIn(0.0f, MAX_WARM_EYE_CARE_TINT)
-        viewModelScope.launch {
+        _pendingWarmTint.value = clamped
+        warmTintPersistJob?.cancel()
+        warmTintPersistJob = viewModelScope.launch {
+            delay(180L)
             preferencesStore.setWarmEyeCareTint(clamped)
+            if (_pendingWarmTint.value == clamped) {
+                _pendingWarmTint.value = null
+            }
         }
     }
 
@@ -834,6 +900,120 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         playQuickPresetWithVolumes(soundIds.map { it to null })
     }
 
+    private sealed class PreparedMixTrack {
+        data class Local(val sound: SoundEntity, val file: java.io.File) : PreparedMixTrack()
+        data class Remote(val sound: SoundEntity, val url: String, val loop: Boolean) : PreparedMixTrack()
+    }
+
+    private suspend fun prepareAndStartMixSounds(found: List<SoundEntity>, missingCount: Int) {
+        var loadedCount = 0
+        var failedCount = missingCount
+
+        playerEngine.clearTracksForMixSwitch()
+        val pendingIds = found.map { it.id }.toMutableSet()
+        beginLoading(pendingIds)
+        val preparedTracks: List<PreparedMixTrack?> = try {
+            coroutineScope {
+                found.map { sound ->
+                    async(Dispatchers.IO) {
+                        val prepared = try {
+                            when {
+                                sound.source == "generated" -> {
+                                    val file = repository.prepareSoundFile(sound)
+                                    PreparedMixTrack.Local(sound.copy(localFilePath = file.absolutePath), file)
+                                }
+                                sound.source != "radiobrowser" -> {
+                                    val cached = repository.getValidCachedFile(sound)
+                                    when {
+                                        cached != null -> PreparedMixTrack.Local(
+                                            sound.copy(localFilePath = cached.absolutePath),
+                                            cached
+                                        )
+                                        !sound.previewUrl.isNullOrBlank() -> PreparedMixTrack.Remote(
+                                            sound = sound,
+                                            url = sound.previewUrl,
+                                            loop = true
+                                        )
+                                        else -> {
+                                            val file = repository.prepareSoundFile(sound)
+                                            PreparedMixTrack.Local(sound.copy(localFilePath = file.absolutePath), file)
+                                        }
+                                    }
+                                }
+                                !sound.previewUrl.isNullOrBlank() -> PreparedMixTrack.Remote(
+                                    sound = sound,
+                                    url = sound.previewUrl,
+                                    loop = false
+                                )
+                                else -> {
+                                    val file = repository.prepareSoundFile(sound)
+                                    PreparedMixTrack.Local(sound.copy(localFilePath = file.absolutePath), file)
+                                }
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                        val removed = synchronized(pendingIds) { pendingIds.remove(sound.id) }
+                        if (removed) {
+                            endLoading(listOf(sound.id))
+                        }
+                        prepared
+                    }
+                }.awaitAll()
+            }
+        } finally {
+            val remaining = synchronized(pendingIds) {
+                val copy = pendingIds.toList()
+                pendingIds.clear()
+                copy
+            }
+            if (remaining.isNotEmpty()) {
+                endLoading(remaining)
+            }
+        }
+
+        preparedTracks.forEach { track ->
+            if (track == null) {
+                failedCount++
+                return@forEach
+            }
+            try {
+                when (track) {
+                    is PreparedMixTrack.Local -> playerEngine.toggleSound(track.sound, track.file)
+                    is PreparedMixTrack.Remote -> {
+                        playerEngine.toggleRemoteStream(track.sound, track.url, loop = track.loop)
+                        if (track.sound.source != "radiobrowser" && activeCacheJobs[track.sound.id]?.isActive != true) {
+                            val cacheJob = viewModelScope.launch(Dispatchers.IO) {
+                                try {
+                                    repository.cacheRemoteAudioIfMissing(track.sound)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                }
+                            }
+                            activeCacheJobs[track.sound.id] = cacheJob
+                            cacheJob.invokeOnCompletion {
+                                activeCacheJobs.remove(track.sound.id, cacheJob)
+                            }
+                        }
+                    }
+                }
+                loadedCount++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failedCount++
+            }
+        }
+
+        if (loadedCount == 0 && playerEngine.activeMixState.value.isEmpty() && !synthState.value.isPlaying) {
+            playerEngine.stopAll()
+        }
+        emitMixLoadOutcome(loadedCount, failedCount)
+    }
+
     fun playQuickPresetWithVolumes(tracks: List<Pair<String, Float?>>) {
         mixLaunchJob?.cancel()
         cancelActiveToggleJobs()
@@ -844,12 +1024,11 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
             val resolved = targetEntries.map { (id, vol) ->
                 val sound = allSounds.value.find { it.id == id } ?: repository.getSoundById(id)
                 sound?.let {
-                    val configured = if (vol != null && vol.isFinite()) {
+                    if (vol != null && vol.isFinite()) {
                         it.copy(defaultVolume = vol.coerceIn(0f, 1f))
                     } else {
                         it
                     }
-                    configured
                 }
             }
             val found = resolved.filterNotNull()
@@ -859,34 +1038,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 return@launch
             }
-            val missingCount = resolved.size - found.size
-            var loadedCount = 0
-            var failedCount = missingCount
-
-            playerEngine.stopAll()
-            val pendingIds = found.map { it.id }.toMutableSet()
-            beginLoading(pendingIds)
-            try {
-                found.forEach { sound ->
-                    try {
-                        startConfiguredSound(sound)
-                        loadedCount++
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        failedCount++
-                    }
-                    if (pendingIds.remove(sound.id)) {
-                        endLoading(listOf(sound.id))
-                    }
-                }
-            } finally {
-                if (pendingIds.isNotEmpty()) {
-                    endLoading(pendingIds)
-                    pendingIds.clear()
-                }
-            }
-            emitMixLoadOutcome(loadedCount, failedCount)
+            prepareAndStartMixSounds(found = found, missingCount = resolved.size - found.size)
         }
     }
 
@@ -907,8 +1059,11 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     fun setMasterVolume(volume: Float) {
         if (!volume.isFinite()) return
         val clamped = volume.coerceIn(0.0f, 1.0f)
+        masterVolumeHydrated = true
         playerEngine.setMasterVolume(clamped)
-        viewModelScope.launch {
+        masterVolumePersistJob?.cancel()
+        masterVolumePersistJob = viewModelScope.launch {
+            delay(180L)
             preferencesStore.setUserMasterVolume(clamped)
         }
     }
@@ -1016,7 +1171,11 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                 sound to parsedVol
             }
             val found = resolved.mapNotNull { (sound, parsedVol) ->
-                sound?.let { it to parsedVol }
+                sound?.let {
+                    val fallbackVol = it.defaultVolume.takeIf { v -> v.isFinite() } ?: 0.8f
+                    val vol = (parsedVol?.takeIf { v -> v.isFinite() } ?: fallbackVol).coerceIn(0f, 1f)
+                    it.copy(defaultVolume = vol)
+                }
             }
             if (found.isEmpty()) {
                 _snackbarEvents.tryEmit(
@@ -1024,37 +1183,7 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 return@launch
             }
-            val missingCount = resolved.size - found.size
-            var loadedCount = 0
-            var failedCount = missingCount
-
-            playerEngine.stopAll()
-            val pendingIds = found.map { it.first.id }.toMutableSet()
-            beginLoading(pendingIds)
-            try {
-                found.forEach { (sound, parsedVol) ->
-                    val fallbackVol = sound.defaultVolume.takeIf { it.isFinite() } ?: 0.8f
-                    val vol = (parsedVol?.takeIf { it.isFinite() } ?: fallbackVol).coerceIn(0f, 1f)
-                    val configured = sound.copy(defaultVolume = vol)
-                    try {
-                        startConfiguredSound(configured)
-                        loadedCount++
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        failedCount++
-                    }
-                    if (pendingIds.remove(sound.id)) {
-                        endLoading(listOf(sound.id))
-                    }
-                }
-            } finally {
-                if (pendingIds.isNotEmpty()) {
-                    endLoading(pendingIds)
-                    pendingIds.clear()
-                }
-            }
-            emitMixLoadOutcome(loadedCount, failedCount)
+            prepareAndStartMixSounds(found = found, missingCount = resolved.size - found.size)
         }
     }
 
@@ -1072,6 +1201,8 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearCache(onComplete: ((Boolean) -> Unit)? = null) {
+        startupPrewarmJob?.cancel()
+        startupPrewarmJob = null
         mixLaunchJob?.cancel()
         searchDebounceJob?.cancel()
         cancelActiveToggleJobs()

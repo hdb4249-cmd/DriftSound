@@ -40,7 +40,6 @@ class SoundCardScreenshotTest {
           isPlaying = true,
           currentVolume = 0.75f,
           onTogglePlay = {},
-          onVolumeChange = {},
           onToggleFavorite = {}
         )
       }

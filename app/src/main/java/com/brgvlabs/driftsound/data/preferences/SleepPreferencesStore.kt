@@ -40,7 +40,8 @@ data class SleepAppearanceSettings(
     val showPhotoBackdrop: Boolean = false,
     val userMasterVolume: Float = 1.0f,
     val timerFadeOutSeconds: Int = 30,
-    val pauseTimerWhenAudioPaused: Boolean = true
+    val pauseTimerWhenAudioPaused: Boolean = true,
+    val synthWaveLfoEnabled: Boolean = false
 )
 
 class SleepPreferencesStore(private val context: Context) {
@@ -58,6 +59,7 @@ class SleepPreferencesStore(private val context: Context) {
         val USER_MASTER_VOLUME = floatPreferencesKey("user_master_volume")
         val TIMER_FADE_OUT_SECONDS = androidx.datastore.preferences.core.intPreferencesKey("timer_fade_out_seconds")
         val PAUSE_TIMER_WHEN_PAUSED = booleanPreferencesKey("pause_timer_when_paused")
+        val SYNTH_WAVE_LFO_ENABLED = booleanPreferencesKey("synth_wave_lfo_enabled")
         val NOTIFICATION_PROMPT_SHOWN = booleanPreferencesKey("notification_prompt_shown")
         val STUDIO_PASS_UNTIL_MILLIS = longPreferencesKey("studio_pass_until_millis")
     }
@@ -87,7 +89,8 @@ class SleepPreferencesStore(private val context: Context) {
                 showPhotoBackdrop = prefs[Keys.SHOW_PHOTO_BACKDROP] ?: false,
                 userMasterVolume = (rawMasterVol?.takeIf { it.isFinite() } ?: 1.0f).coerceIn(0.0f, 1.0f),
                 timerFadeOutSeconds = rawFadeSec.coerceIn(15, 120),
-                pauseTimerWhenAudioPaused = prefs[Keys.PAUSE_TIMER_WHEN_PAUSED] ?: true
+                pauseTimerWhenAudioPaused = prefs[Keys.PAUSE_TIMER_WHEN_PAUSED] ?: true,
+                synthWaveLfoEnabled = prefs[Keys.SYNTH_WAVE_LFO_ENABLED] ?: false
             )
         }
 
@@ -161,6 +164,12 @@ class SleepPreferencesStore(private val context: Context) {
     suspend fun setPauseTimerWhenAudioPaused(enabled: Boolean) {
         context.sleepSettingsDataStore.edit {
             it[Keys.PAUSE_TIMER_WHEN_PAUSED] = enabled
+        }
+    }
+
+    suspend fun setSynthWaveLfoEnabled(enabled: Boolean) {
+        context.sleepSettingsDataStore.edit {
+            it[Keys.SYNTH_WAVE_LFO_ENABLED] = enabled
         }
     }
 

@@ -94,6 +94,16 @@ class AppDatabaseMigrationTest {
         )
     }
 
+    private fun loadSchemaV4(): String {
+        val candidates = listOf(
+            File("schemas/com.brgvlabs.driftsound.data.db.AppDatabase/4.json"),
+            File("app/schemas/com.brgvlabs.driftsound.data.db.AppDatabase/4.json")
+        )
+        val schemaFile = candidates.firstOrNull { it.exists() }
+            ?: error("Could not locate Room schema 4.json in ${candidates.map { it.path }}")
+        return schemaFile.readText()
+    }
+
     @Test
     fun schemaV3_containsExpectedDatabaseVersionAndTables() {
         val schemaJson = loadSchemaV3()
@@ -105,5 +115,31 @@ class AppDatabaseMigrationTest {
             val createSql = extractExpectedCreateSql(schemaJson, table)
             assertTrue("Expected CREATE TABLE statement for $table", createSql.startsWith("CREATE TABLE IF NOT EXISTS `$table`"))
         }
+    }
+
+    @Test
+    fun migration3To4_addsWaveLfoEnabledMatchingSchemaV4() {
+        val schemaJson = loadSchemaV4()
+        assertTrue(
+            "Schema version should be 4",
+            Regex(""""version"\s*:\s*4\b""").containsMatchIn(schemaJson)
+        )
+        val synthCreateSql = extractExpectedCreateSql(schemaJson, "synth_presets")
+        assertTrue(
+            "synth_presets in schema 4.json should include waveLfoEnabled INTEGER NOT NULL",
+            synthCreateSql.contains("`waveLfoEnabled` INTEGER NOT NULL")
+        )
+
+        val statements = mutableListOf<String>()
+        assertEquals(3, AppDatabase.MIGRATION_3_4.startVersion)
+        assertEquals(4, AppDatabase.MIGRATION_3_4.endVersion)
+
+        AppDatabase.MIGRATION_3_4.migrate(createRecordingDatabase(statements))
+
+        assertEquals("MIGRATION_3_4 should execute one ALTER TABLE statement", 1, statements.size)
+        assertEquals(
+            "ALTER TABLE `synth_presets` ADD COLUMN `waveLfoEnabled` INTEGER NOT NULL DEFAULT 0",
+            normalizeSql(statements.single())
+        )
     }
 }

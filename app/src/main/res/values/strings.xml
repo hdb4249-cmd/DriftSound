@@ -60,7 +60,7 @@
     <string name="dialog_save_preset_label">Preset Name (e.g., Heavy Rain &amp; Fire)</string>
 
     <!-- Sleep Timer Dialog -->
-    <string name="sleep_timer_description">Audio fades gently over the last 30 seconds, then stops playback and exits OLED Bedside Sleep Mode.</string>
+    <string name="sleep_timer_description">Audio fades gently over the last %1$s, then stops playback and exits OLED Bedside Sleep Mode.</string>
     <string name="sleep_timer_start_oled">Start OLED Sleep Mode</string>
     <string name="sleep_timer_auto_end_hint">Auto-ends when timer finishes</string>
     <string name="sleep_timer_preset_minutes">%1$d Mins</string>

@@ -94,7 +94,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 private data class BuiltInSleepProfile(
-    @StringRes val titleRes: Int,
+    @param:StringRes val titleRes: Int,
     val color: SynthNoiseColor,
     val hpfHz: Float,
     val lpfHz: Float
@@ -111,6 +111,7 @@ fun SynthScreen(
     val timerSecondsLeft by viewModel.timerRemainingSeconds.collectAsStateWithLifecycle()
     val isPaused by viewModel.isPaused.collectAsStateWithLifecycle()
     val isStudioPassActive by viewModel.isStudioPassActive.collectAsStateWithLifecycle()
+    val appearance by viewModel.appearanceSettings.collectAsStateWithLifecycle()
 
     var showSaveDialog by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
@@ -703,7 +704,8 @@ fun SynthScreen(
             onEnterSleepMode = { viewModel.setSleepModeActive(true) },
             isStudioPassActive = isStudioPassActive,
             onRequestStudioPass = onRequestStudioPass,
-            onExtendTimer = { mins -> viewModel.extendSleepTimer(mins) }
+            onExtendTimer = { mins -> viewModel.extendSleepTimer(mins) },
+            fadeOutSeconds = appearance.timerFadeOutSeconds
         )
     }
 }

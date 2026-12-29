@@ -78,6 +78,7 @@ fun ActiveMixerBar(
     isStudioPassActive: Boolean = false,
     savedMixCount: Int = 0,
     onRequestStudioPass: ((onUnlocked: () -> Unit) -> Unit)? = null,
+    fadeOutSeconds: Int = 30,
     modifier: Modifier = Modifier
 ) {
     if (activeSounds.isEmpty() && !isSynthPlaying) return
@@ -236,7 +237,7 @@ fun ActiveMixerBar(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     val formattedTimer = formatTimer(timerSecondsLeft)
-                    val timerLabel = if (timerSecondsLeft in 1..30) {
+                    val timerLabel = if (timerSecondsLeft in 1..fadeOutSeconds.coerceIn(15, 120).toLong()) {
                         stringResource(R.string.mixer_bar_timer_remaining_fading, formattedTimer)
                     } else {
                         stringResource(R.string.mixer_bar_timer_remaining, formattedTimer)

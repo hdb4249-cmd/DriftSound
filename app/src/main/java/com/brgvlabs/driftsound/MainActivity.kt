@@ -173,7 +173,7 @@ class MainActivity : ComponentActivity() {
 
 sealed class NavRoute(
     val route: String,
-    @StringRes val titleRes: Int,
+    @param:StringRes val titleRes: Int,
     val activeIcon: ImageVector,
     val inactiveIcon: ImageVector
 ) {
@@ -594,7 +594,8 @@ fun DriftSoundApp(
             onDismiss = { showSleepTimerDialog = false },
             isStudioPassActive = isStudioPassActive,
             onRequestStudioPass = requestStudioPass,
-            onExtendTimer = { mins -> viewModel.extendSleepTimer(mins) }
+            onExtendTimer = { mins -> viewModel.extendSleepTimer(mins) },
+            fadeOutSeconds = appearance.timerFadeOutSeconds
         )
     }
 

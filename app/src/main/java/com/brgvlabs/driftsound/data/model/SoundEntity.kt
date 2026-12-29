@@ -37,7 +37,8 @@ data class SynthPreset(
     val highPassHz: Float,
     val lowPassHz: Float,
     val volume: Float,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val waveLfoEnabled: Boolean = false
 )
 
 @Entity(tableName = "usage_sessions")

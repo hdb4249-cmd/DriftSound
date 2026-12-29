@@ -83,7 +83,6 @@ fun SoundCard(
     isLoading: Boolean = false,
     currentVolume: Float,
     onTogglePlay: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") onVolumeChange: (Float) -> Unit,
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier
 ) {

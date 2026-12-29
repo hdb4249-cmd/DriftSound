@@ -90,7 +90,7 @@ import com.brgvlabs.driftsound.ui.components.VisualScene
 import com.brgvlabs.driftsound.ui.viewmodel.SoundViewModel
 
 private data class QuickBedtimePreset(
-    @StringRes val titleRes: Int,
+    @param:StringRes val titleRes: Int,
     val tracks: List<Pair<String, Float>>
 )
 
@@ -120,6 +120,7 @@ fun HomeScreen(
     val timerSecondsLeft by viewModel.timerRemainingSeconds.collectAsStateWithLifecycle()
     val isStudioPassActive by viewModel.isStudioPassActive.collectAsStateWithLifecycle()
     val studioPassRemainingMillis by viewModel.studioPassRemainingMillis.collectAsStateWithLifecycle()
+    val appearance by viewModel.appearanceSettings.collectAsStateWithLifecycle()
     val keyboardController = LocalSoftwareKeyboardController.current
 
     var showTimerDialog by remember { mutableStateOf(false) }
@@ -176,7 +177,8 @@ fun HomeScreen(
                 onTogglePauseResume = { viewModel.togglePauseResume() },
                 isStudioPassActive = isStudioPassActive,
                 savedMixCount = customMixes.size,
-                onRequestStudioPass = onRequestStudioPass
+                onRequestStudioPass = onRequestStudioPass,
+                fadeOutSeconds = appearance.timerFadeOutSeconds
             )
         }
     ) { innerPadding ->
@@ -798,7 +800,6 @@ fun HomeScreen(
                             isLoading = loadingIds.contains(sound.id),
                             currentVolume = volume,
                             onTogglePlay = { viewModel.toggleSoundPlayback(sound) },
-                            onVolumeChange = { vol -> viewModel.updateSoundVolume(sound.id, vol) },
                             onToggleFavorite = { viewModel.toggleFavorite(sound) }
                         )
                     }
@@ -817,7 +818,8 @@ fun HomeScreen(
             onEnterSleepMode = { viewModel.setSleepModeActive(true) },
             isStudioPassActive = isStudioPassActive,
             onRequestStudioPass = onRequestStudioPass,
-            onExtendTimer = { mins -> viewModel.extendSleepTimer(mins) }
+            onExtendTimer = { mins -> viewModel.extendSleepTimer(mins) },
+            fadeOutSeconds = appearance.timerFadeOutSeconds
         )
     }
 }

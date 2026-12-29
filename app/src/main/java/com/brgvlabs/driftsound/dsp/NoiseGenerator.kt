@@ -71,56 +71,63 @@ object NoiseGenerator {
     private const val STALE_TMP_AGE_MS = 60_000L
 
     private val typeLocks = ConcurrentHashMap<NoiseType, Any>()
+    private val cacheLock = java.util.concurrent.locks.ReentrantReadWriteLock(true)
     private val renderPermits = Semaphore(2, true)
 
     fun getOrGenerateNoiseFile(context: Context, type: NoiseType): File {
-        val lock = typeLocks.computeIfAbsent(type) { Any() }
-        synchronized(lock) {
-            val dir = File(context.filesDir, "dsp_audio").apply { if (!exists()) mkdirs() }
-            val fileName = "${CACHE_PREFIX}${type.name.lowercase(Locale.ROOT)}.wav"
-            val noiseFile = File(dir, fileName)
+        val readLock = cacheLock.readLock()
+        readLock.lock()
+        try {
+            val lock = typeLocks.computeIfAbsent(type) { Any() }
+            synchronized(lock) {
+                val dir = File(context.filesDir, "dsp_audio").apply { if (!exists()) mkdirs() }
+                val fileName = "${CACHE_PREFIX}${type.name.lowercase(Locale.ROOT)}.wav"
+                val noiseFile = File(dir, fileName)
 
-            // Only reuse a cached file if its byte size, RIFF/WAVE header, AND PCM samples pass integrity checks
-            if (isValidStereoWavFile(noiseFile)) {
-                return noiseFile
-            }
-            if (noiseFile.exists()) {
-                noiseFile.delete()
-            }
+                // Only reuse a cached file if its byte size, RIFF/WAVE header, AND PCM samples pass integrity checks
+                if (isValidStereoWavFile(noiseFile)) {
+                    return noiseFile
+                }
+                if (noiseFile.exists()) {
+                    noiseFile.delete()
+                }
 
-            // Clean up older v2 / v3 / v4 files so previous renders are never reused
-            listOf(
-                "dsp_v2_${type.name.lowercase(Locale.ROOT)}.wav",
-                "dsp_v3_stereo_${type.name.lowercase(Locale.ROOT)}.wav",
-                "dsp_v4_stereo_${type.name.lowercase(Locale.ROOT)}.wav"
-            ).forEach { oldName ->
-                val legacy = File(dir, oldName)
-                if (legacy.exists()) legacy.delete()
-            }
+                // Clean up older v2 / v3 / v4 files so previous renders are never reused
+                listOf(
+                    "dsp_v2_${type.name.lowercase(Locale.ROOT)}.wav",
+                    "dsp_v3_stereo_${type.name.lowercase(Locale.ROOT)}.wav",
+                    "dsp_v4_stereo_${type.name.lowercase(Locale.ROOT)}.wav"
+                ).forEach { oldName ->
+                    val legacy = File(dir, oldName)
+                    if (legacy.exists()) legacy.delete()
+                }
 
-            val tempFile = File(dir, "$fileName.tmp")
-            if (tempFile.exists()) tempFile.delete()
+                val tempFile = File(dir, "$fileName.tmp")
+                if (tempFile.exists()) tempFile.delete()
 
-            // Cap concurrent full-length WAV renders to avoid memory spikes on low-RAM devices
-            renderPermits.acquire()
-            try {
-                val (left, right, totalFrames) = renderStereoInPlace(type, DURATION_SECONDS)
-                writeStereoWavStreaming(tempFile, left, right, totalFrames, SAMPLE_RATE)
-            } finally {
-                renderPermits.release()
-            }
+                // Cap concurrent full-length WAV renders to avoid memory spikes on low-RAM devices
+                renderPermits.acquire()
+                try {
+                    val (left, right, totalFrames) = renderStereoInPlace(type, DURATION_SECONDS)
+                    writeStereoWavStreaming(tempFile, left, right, totalFrames, SAMPLE_RATE)
+                } finally {
+                    renderPermits.release()
+                }
 
-            if (!isValidStereoWavFile(tempFile)) {
+                if (!isValidStereoWavFile(tempFile)) {
+                    tempFile.delete()
+                    throw IllegalStateException("Generated WAV failed integrity validation for $type")
+                }
+                if (tempFile.renameTo(noiseFile)) {
+                    return noiseFile
+                }
+                // Fallback copy if rename across filesystems fails
+                tempFile.copyTo(noiseFile, overwrite = true)
                 tempFile.delete()
-                throw IllegalStateException("Generated WAV failed integrity validation for $type")
-            }
-            if (tempFile.renameTo(noiseFile)) {
                 return noiseFile
             }
-            // Fallback copy if rename across filesystems fails
-            tempFile.copyTo(noiseFile, overwrite = true)
-            tempFile.delete()
-            return noiseFile
+        } finally {
+            readLock.unlock()
         }
     }
 
@@ -129,13 +136,36 @@ object NoiseGenerator {
      * a corrupted file can never persist across retries or restarts.
      */
     fun deleteCachedFile(context: Context, type: NoiseType) {
-        val lock = typeLocks.computeIfAbsent(type) { Any() }
-        synchronized(lock) {
+        val readLock = cacheLock.readLock()
+        readLock.lock()
+        try {
+            val lock = typeLocks.computeIfAbsent(type) { Any() }
+            synchronized(lock) {
+                val dir = File(context.filesDir, "dsp_audio")
+                if (!dir.exists()) return
+                val baseName = "${CACHE_PREFIX}${type.name.lowercase(Locale.ROOT)}.wav"
+                File(dir, baseName).takeIf { it.exists() }?.delete()
+                File(dir, "$baseName.tmp").takeIf { it.exists() }?.delete()
+            }
+        } finally {
+            readLock.unlock()
+        }
+    }
+
+    /**
+     * Safely deletes all generated DSP audio files while holding the exclusive cache write lock,
+     * preventing races with concurrent WAV renders or pre-warm tasks.
+     */
+    fun clearAllCachedFiles(context: Context) {
+        val writeLock = cacheLock.writeLock()
+        writeLock.lock()
+        try {
             val dir = File(context.filesDir, "dsp_audio")
-            if (!dir.exists()) return
-            val baseName = "${CACHE_PREFIX}${type.name.lowercase(Locale.ROOT)}.wav"
-            File(dir, baseName).takeIf { it.exists() }?.delete()
-            File(dir, "$baseName.tmp").takeIf { it.exists() }?.delete()
+            if (dir.exists()) {
+                dir.listFiles()?.forEach { it.delete() }
+            }
+        } finally {
+            writeLock.unlock()
         }
     }
 
@@ -144,20 +174,26 @@ object NoiseGenerator {
      * WAV files that fail header/size/PCM integrity checks.
      */
     fun cleanupStaleAudioFiles(context: Context) {
-        val dir = File(context.filesDir, "dsp_audio")
-        if (!dir.exists()) return
-        val nowMs = System.currentTimeMillis()
-        dir.listFiles()?.forEach { file ->
-            val name = file.name
-            val shouldDelete = when {
-                name.endsWith(".tmp") -> (nowMs - file.lastModified()) >= STALE_TMP_AGE_MS
-                !name.startsWith(CACHE_PREFIX) -> true
-                !isValidStereoWavFile(file) -> true
-                else -> false
+        val writeLock = cacheLock.writeLock()
+        writeLock.lock()
+        try {
+            val dir = File(context.filesDir, "dsp_audio")
+            if (!dir.exists()) return
+            val nowMs = System.currentTimeMillis()
+            dir.listFiles()?.forEach { file ->
+                val name = file.name
+                val shouldDelete = when {
+                    name.endsWith(".tmp") -> (nowMs - file.lastModified()) >= STALE_TMP_AGE_MS
+                    !name.startsWith(CACHE_PREFIX) -> true
+                    !isValidStereoWavFile(file) -> true
+                    else -> false
+                }
+                if (shouldDelete) {
+                    file.delete()
+                }
             }
-            if (shouldDelete) {
-                file.delete()
-            }
+        } finally {
+            writeLock.unlock()
         }
     }
 

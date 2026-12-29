@@ -50,7 +50,8 @@ fun SleepTimerDialog(
     onEnterSleepMode: (() -> Unit)? = null,
     isStudioPassActive: Boolean = false,
     onRequestStudioPass: ((onUnlocked: () -> Unit) -> Unit)? = null,
-    onExtendTimer: ((Int) -> Unit)? = null
+    onExtendTimer: ((Int) -> Unit)? = null,
+    fadeOutSeconds: Int = 30
 ) {
     var startOledSleepModeWithTimer by remember { mutableStateOf(showSleepModeOption) }
 
@@ -74,8 +75,13 @@ fun SleepTimerDialog(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
+                val fadeLabel = when (fadeOutSeconds.coerceIn(15, 120)) {
+                    60 -> "1 minute"
+                    120 -> "2 minutes"
+                    else -> "${fadeOutSeconds.coerceIn(15, 120)} seconds"
+                }
                 Text(
-                    text = stringResource(R.string.sleep_timer_description),
+                    text = stringResource(R.string.sleep_timer_description, fadeLabel),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center

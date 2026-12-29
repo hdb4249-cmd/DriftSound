@@ -73,10 +73,18 @@ fun AdBannerBar(
 
     val managedBanner = remember(context, lifecycleOwner, adUnitId) {
         val disposedFlag = AtomicBoolean(false)
+        val failureSignal = mutableStateOf(0)
         try {
             lateinit var holder: ManagedBannerAd
             val view = AdView(context).apply {
-                setAdSize(AdSize.BANNER)
+                val adaptiveSize = runCatching {
+                    val metrics = context.resources.displayMetrics
+                    val widthDp = ((metrics.widthPixels / metrics.density).toInt() - 24).coerceAtLeast(320)
+                    // Prefer standard compact anchored height (~50-64dp) over taller large adaptive banners
+                    @Suppress("DEPRECATION")
+                    AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp)
+                }.getOrDefault(AdSize.BANNER)
+                setAdSize(adaptiveSize)
                 this.adUnitId = adUnitId
                 adListener = object : AdListener() {
                     override fun onAdLoaded() {
@@ -91,33 +99,36 @@ fun AdBannerBar(
                         if (!disposedFlag.get()) {
                             holder.lastFailureElapsedMs = SystemClock.elapsedRealtime()
                             isAdLoaded = false
+                            failureSignal.value++
                         }
                     }
                 }
             }
             holder = ManagedBannerAd(adView = view, isDisposed = disposedFlag)
-            holder
+            holder to failureSignal
         } catch (e: Exception) {
             Log.w("AdBannerBar", "Could not initialize banner ad view", e)
             null
         }
     } ?: return
 
-    val adView = managedBanner.adView
-    var isViewAttached by remember(managedBanner) { mutableStateOf(false) }
-    var isLifecycleResumed by remember(managedBanner) {
+    val managed = managedBanner.first
+    val failureCountState = managedBanner.second
+    val adView = managed.adView
+    var isViewAttached by remember(managed) { mutableStateOf(false) }
+    var isLifecycleResumed by remember(managed) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
 
-    DisposableEffect(lifecycleOwner, managedBanner) {
+    DisposableEffect(lifecycleOwner, managed) {
         val observer = LifecycleEventObserver { _, event ->
-            if (managedBanner.isDisposed.get()) return@LifecycleEventObserver
+            if (managed.isDisposed.get()) return@LifecycleEventObserver
             when (event) {
                 Lifecycle.Event.ON_RESUME -> isLifecycleResumed = true
                 Lifecycle.Event.ON_PAUSE -> {
                     isLifecycleResumed = false
-                    if (!managedBanner.isPaused) {
-                        managedBanner.isPaused = true
+                    if (!managed.isPaused) {
+                        managed.isPaused = true
                         try {
                             adView.pause()
                         } catch (_: Exception) {
@@ -129,15 +140,15 @@ fun AdBannerBar(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
-            managedBanner.isDisposed.set(true)
+            managed.isDisposed.set(true)
             lifecycleOwner.lifecycle.removeObserver(observer)
-            managedBanner.attachListener?.let { listener ->
+            managed.attachListener?.let { listener ->
                 try {
                     adView.removeOnAttachStateChangeListener(listener)
                 } catch (_: Exception) {
                 }
             }
-            managedBanner.attachListener = null
+            managed.attachListener = null
             try {
                 adView.adListener = object : AdListener() {}
             } catch (_: Exception) {
@@ -153,31 +164,45 @@ fun AdBannerBar(
         }
     }
 
-    LaunchedEffect(managedBanner, visible, isViewAttached, isLifecycleResumed) {
-        if (managedBanner.isDisposed.get()) return@LaunchedEffect
+    val failureCount = failureCountState.value
+    LaunchedEffect(managed, visible, isViewAttached, isLifecycleResumed, isAdLoaded, failureCount) {
+        if (managed.isDisposed.get()) return@LaunchedEffect
         if (visible && isLifecycleResumed) {
-            if (managedBanner.isPaused) {
-                managedBanner.isPaused = false
+            if (managed.isPaused) {
+                managed.isPaused = false
                 try {
                     adView.resume()
                 } catch (_: Exception) {
                 }
             }
-            val now = SystemClock.elapsedRealtime()
-            val canRetryAfterFailure = managedBanner.lastFailureElapsedMs > 0L &&
-                (now - managedBanner.lastFailureElapsedMs) >= BANNER_RETRY_COOLDOWN_MS
-            if (isViewAttached && (!managedBanner.hasAttemptedLoad || (!isAdLoaded && canRetryAfterFailure))) {
-                managedBanner.hasAttemptedLoad = true
-                managedBanner.lastFailureElapsedMs = 0L
+            if (isViewAttached && !isAdLoaded) {
+                val now = SystemClock.elapsedRealtime()
+                val lastFailure = managed.lastFailureElapsedMs
+                val waitMs = if (managed.hasAttemptedLoad && lastFailure > 0L) {
+                    (BANNER_RETRY_COOLDOWN_MS - (now - lastFailure)).coerceAtLeast(0L)
+                } else if (managed.hasAttemptedLoad) {
+                    return@LaunchedEffect
+                } else {
+                    0L
+                }
+                if (waitMs > 0L) {
+                    kotlinx.coroutines.delay(waitMs)
+                    if (managed.isDisposed.get() || !visible || !isLifecycleResumed || !isViewAttached || isAdLoaded) {
+                        return@LaunchedEffect
+                    }
+                }
+                managed.hasAttemptedLoad = true
+                managed.lastFailureElapsedMs = 0L
                 try {
                     adView.loadAd(AdRequest.Builder().build())
                 } catch (e: Exception) {
                     Log.w("AdBannerBar", "Banner loadAd failed", e)
-                    managedBanner.lastFailureElapsedMs = SystemClock.elapsedRealtime()
+                    managed.lastFailureElapsedMs = SystemClock.elapsedRealtime()
+                    failureCountState.value++
                 }
             }
-        } else if (!managedBanner.isPaused) {
-            managedBanner.isPaused = true
+        } else if (!managed.isPaused) {
+            managed.isPaused = true
             try {
                 adView.pause()
             } catch (_: Exception) {
@@ -190,6 +215,9 @@ fun AdBannerBar(
         targetValue = if (showStrip) 1f else 0f,
         label = "adBannerHeight"
     )
+    val bannerHeightDp = remember(adView) {
+        (adView.adSize?.height?.takeIf { it > 0 } ?: 50).dp
+    }
 
     Column(
         modifier = modifier
@@ -214,18 +242,18 @@ fun AdBannerBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 6.dp)
-                .height(50.dp),
+                .height(bannerHeightDp),
             contentAlignment = Alignment.Center
         ) {
             AndroidView(
                 factory = {
                     (adView.parent as? ViewGroup)?.removeView(adView)
-                    managedBanner.attachListener?.let { listener ->
+                    managed.attachListener?.let { listener ->
                         adView.removeOnAttachStateChangeListener(listener)
                     }
                     val listener = object : View.OnAttachStateChangeListener {
                         override fun onViewAttachedToWindow(v: View) {
-                            if (!managedBanner.isDisposed.get()) {
+                            if (!managed.isDisposed.get()) {
                                 isViewAttached = true
                             }
                         }
@@ -234,7 +262,7 @@ fun AdBannerBar(
                             isViewAttached = false
                         }
                     }
-                    managedBanner.attachListener = listener
+                    managed.attachListener = listener
                     adView.addOnAttachStateChangeListener(listener)
                     isViewAttached = adView.isAttachedToWindow
                     adView.visibility = if (visible) View.VISIBLE else View.INVISIBLE
@@ -254,13 +282,13 @@ fun AdBannerBar(
                     }
                 },
                 onRelease = { view ->
-                    managedBanner.attachListener?.let { listener ->
+                    managed.attachListener?.let { listener ->
                         try {
                             view.removeOnAttachStateChangeListener(listener)
                         } catch (_: Exception) {
                         }
                     }
-                    managedBanner.attachListener = null
+                    managed.attachListener = null
                     isViewAttached = false
                     (view.parent as? ViewGroup)?.removeView(view)
                 }

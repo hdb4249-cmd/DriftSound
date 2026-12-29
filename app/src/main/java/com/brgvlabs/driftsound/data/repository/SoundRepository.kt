@@ -587,8 +587,9 @@ class SoundRepositoryImpl(
         // Remove non-favorited legacy 30-second preview tracks from prior app versions
         soundDao.deleteLegacyShortPreviews()
 
+        val existingById = soundDao.getSoundsByIds(CORE_SOUNDS.map { it.id }).associateBy { it.id }
         val updated = CORE_SOUNDS.map { seed ->
-            val existing = soundDao.getSoundById(seed.id)
+            val existing = existingById[seed.id]
             if (existing != null) {
                 val validLocalPath = existing.localFilePath?.takeIf { path ->
                     NoiseGenerator.isValidStereoWavFile(File(path))
@@ -718,7 +719,7 @@ class SoundRepositoryImpl(
             }
             GlobalSearchResult(
                 sounds = sorted,
-                hadNetworkFailure = sorted.isEmpty() && failedSources.get() >= 4
+                hadNetworkFailure = sorted.isEmpty() && failedSources.get() >= 3
             )
         }
     }
@@ -1218,11 +1219,10 @@ class SoundRepositoryImpl(
 
         cacheRemoteAudioIfMissing(sound)?.let { return@withContext it }
 
-        // Category-specific DSP fallback so playback never fails offline
+        // Category-specific DSP fallback so playback never fails offline; do not persist on the
+        // remote row so OfflinePin reflects only the actual downloaded track.
         val fallbackType = NoiseGenerator.resolveNoiseTypeForSoundId(sound.id, sound.category)
-        val fallbackFile = NoiseGenerator.getOrGenerateNoiseFile(context, fallbackType)
-        soundDao.updateLocalFilePath(sound.id, fallbackFile.absolutePath)
-        return@withContext fallbackFile
+        return@withContext NoiseGenerator.getOrGenerateNoiseFile(context, fallbackType)
     }
 
     override suspend fun invalidateCachedAudio(sound: SoundEntity) = withContext(Dispatchers.IO) {
@@ -1299,10 +1299,7 @@ class SoundRepositoryImpl(
         if (audioDir.exists()) {
             audioDir.listFiles()?.forEach { it.delete() }
         }
-        val dspDir = File(context.filesDir, "dsp_audio")
-        if (dspDir.exists()) {
-            dspDir.listFiles()?.forEach { it.delete() }
-        }
+        NoiseGenerator.clearAllCachedFiles(context)
         val protectedIds = extractProtectedSoundIds(soundDao.getAllCustomMixSoundIdsCsv())
             .ifEmpty { listOf("__none__") }
         soundDao.clearUnusedRemoteSounds(protectedIds)

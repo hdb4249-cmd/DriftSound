@@ -14,6 +14,9 @@ import com.brgvlabs.driftsound.dsp.NoiseGenerator
 import com.brgvlabs.driftsound.dsp.NoiseType
 import com.brgvlabs.driftsound.dsp.StereoDspNoiseProcessor
 import com.brgvlabs.driftsound.dsp.SynthNoiseColor
+import com.brgvlabs.driftsound.playback.ActiveSessionMeta
+import com.brgvlabs.driftsound.playback.ExoPlayerMixer
+import com.brgvlabs.driftsound.playback.PlaybackService
 import com.brgvlabs.driftsound.ui.components.BREATH_CYCLE_SEC
 import com.brgvlabs.driftsound.ui.components.BreathingPhase
 import com.brgvlabs.driftsound.ui.components.CuratedVisualBackdrops
@@ -926,5 +929,99 @@ class ExampleUnitTest {
             }
         }
         assertTrue("Stereo channels must be decorrelated (diffSum=$diffSum)", diffSum > 1.0)
+    }
+
+    @Test
+    fun `shouldHoldPlaybackWakeLock releases WakeLock when paused with frozen timer`() {
+        assertFalse(
+            "Paused audio with pauseTimerWhenAudioPaused=true must not hold WakeLock",
+            ExoPlayerMixer.shouldHoldPlaybackWakeLock(
+                externalSynthActive = true,
+                isActivelyPlaying = false,
+                remainingTimerSeconds = 3600L,
+                pauseTimerWhenAudioPaused = true
+            )
+        )
+        assertTrue(
+            "Paused audio with pauseTimerWhenAudioPaused=false must keep WakeLock for timer completion",
+            ExoPlayerMixer.shouldHoldPlaybackWakeLock(
+                externalSynthActive = false,
+                isActivelyPlaying = false,
+                remainingTimerSeconds = 120L,
+                pauseTimerWhenAudioPaused = false
+            )
+        )
+        assertTrue(
+            "Actively playing DSP synth must hold WakeLock",
+            ExoPlayerMixer.shouldHoldPlaybackWakeLock(
+                externalSynthActive = true,
+                isActivelyPlaying = true,
+                remainingTimerSeconds = 0L,
+                pauseTimerWhenAudioPaused = true
+            )
+        )
+        assertFalse(
+            "Idle playback with no timer must not hold WakeLock",
+            ExoPlayerMixer.shouldHoldPlaybackWakeLock(
+                externalSynthActive = false,
+                isActivelyPlaying = false,
+                remainingTimerSeconds = 0L,
+                pauseTimerWhenAudioPaused = true
+            )
+        )
+    }
+
+    @Test
+    fun `shouldKeepAliveOnTaskRemoved stops when user-paused without keep-alive`() {
+        assertTrue(
+            PlaybackService.shouldKeepAliveOnTaskRemoved(
+                activeCount = 2,
+                isStopping = false,
+                isPlaying = true,
+                keepAliveWhenPaused = false
+            )
+        )
+        assertFalse(
+            PlaybackService.shouldKeepAliveOnTaskRemoved(
+                activeCount = 2,
+                isStopping = false,
+                isPlaying = false,
+                keepAliveWhenPaused = false
+            )
+        )
+        assertTrue(
+            PlaybackService.shouldKeepAliveOnTaskRemoved(
+                activeCount = 1,
+                isStopping = false,
+                isPlaying = false,
+                keepAliveWhenPaused = true
+            )
+        )
+        assertFalse(
+            PlaybackService.shouldKeepAliveOnTaskRemoved(
+                activeCount = 0,
+                isStopping = false,
+                isPlaying = true,
+                keepAliveWhenPaused = true
+            )
+        )
+    }
+
+    @Test
+    fun `ActiveSessionMeta excludes paused time from effective listening duration`() {
+        val meta = ActiveSessionMeta(
+            soundId = "ambient_gentle_rain",
+            soundName = "Gentle Rain",
+            category = "Rain",
+            startedAtMillis = 1_000_000L,
+            activeSegmentStartElapsedMs = 10_000L
+        )
+        assertEquals(5L, meta.effectiveDurationSeconds(15_000L))
+        meta.onPauseChanged(paused = true, nowElapsedMs = 15_000L)
+        // 6 hours paused must not accrue listening time
+        assertEquals(5L, meta.effectiveDurationSeconds(15_000L + 6L * 3600L * 1000L))
+        // Resume and listen 4 more seconds
+        meta.onPauseChanged(paused = false, nowElapsedMs = 15_000L + 6L * 3600L * 1000L)
+        assertEquals(9L, meta.effectiveDurationSeconds(19_000L + 6L * 3600L * 1000L))
     }
 }

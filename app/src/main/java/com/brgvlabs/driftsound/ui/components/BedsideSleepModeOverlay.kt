@@ -104,7 +104,7 @@ import kotlin.math.sin
 
 /**
  * Full-screen bedside OLED Sleep Mode overlay featuring pure #000000 backdrop,
- * animated gradient aurora, cartoon mascot, dimmed clock with burn-in drift,
+ * animated gradient aurora, crescent moon emblem, dimmed clock with burn-in drift,
  * linked sleep timer end-time indicator, and collapsible bedtime dimmer drawer.
  */
 @Composable

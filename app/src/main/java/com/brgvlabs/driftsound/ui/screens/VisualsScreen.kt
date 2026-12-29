@@ -739,7 +739,8 @@ fun VisualsScreen(
             onEnterSleepMode = { viewModel.setSleepModeActive(true) },
             isStudioPassActive = isStudioPassActive,
             onRequestStudioPass = onRequestStudioPass,
-            onExtendTimer = { mins -> viewModel.extendSleepTimer(mins) }
+            onExtendTimer = { mins -> viewModel.extendSleepTimer(mins) },
+            fadeOutSeconds = appearance.timerFadeOutSeconds
         )
     }
 }

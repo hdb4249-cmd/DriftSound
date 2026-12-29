@@ -40,8 +40,18 @@ class ExoPlayerMixer(
     companion object {
         const val MAX_CONCURRENT_SOUNDS = 4
         private const val LOOP_FADE_MS = 1800L
-        private const val PAUSE_RAMP_MS = 280L
-        private const val PAUSE_RAMP_STEPS = 10
+        private const val PAUSE_RAMP_MS = 180L
+        private const val PAUSE_RAMP_STEPS = 6
+
+        internal fun shouldHoldPlaybackWakeLock(
+            externalSynthActive: Boolean,
+            isActivelyPlaying: Boolean,
+            remainingTimerSeconds: Long,
+            pauseTimerWhenAudioPaused: Boolean
+        ): Boolean {
+            val timerCountingDown = remainingTimerSeconds > 0L && (!pauseTimerWhenAudioPaused || isActivelyPlaying)
+            return (externalSynthActive && isActivelyPlaying) || timerCountingDown
+        }
     }
 
     private val audioManager: AudioManager? by lazy {
@@ -250,7 +260,7 @@ class ExoPlayerMixer(
         return ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setAudioAttributes(media3AudioAttributes, /* handleAudioFocus = */ false)
-            .setHandleAudioBecomingNoisy(true)
+            .setHandleAudioBecomingNoisy(false)
             .setWakeMode(if (isRemote) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
             .build()
     }
@@ -414,6 +424,7 @@ class ExoPlayerMixer(
         if (!hasActiveAudio || pausedByUser) return
         pausedByUser = true
         syncPausedFlags()
+        syncForegroundService()
         pauseFadeJob?.cancel()
         val startMult = pauseFadeMultiplier.coerceIn(0f, 1f)
         pauseFadeJob = coroutineScope.launch(Dispatchers.Main) {
@@ -604,6 +615,26 @@ class ExoPlayerMixer(
         syncForegroundService()
     }
 
+    override fun clearTracksForMixSwitch() {
+        envelopeJobs.values.forEach { it.cancel() }
+        envelopeJobs.clear()
+        trackEnvelopeMultipliers.clear()
+
+        playerMap.values.forEach { player ->
+            try {
+                player.stop()
+                player.release()
+            } catch (_: Exception) {
+            }
+        }
+        playerMap.clear()
+        _activeMixState.value = emptyMap()
+        if (!externalSynthActive) {
+            _isPlaying.value = false
+        }
+        syncForegroundService()
+    }
+
     override fun stopAll() {
         timerJob?.cancel()
         timerJob = null
@@ -726,6 +757,7 @@ class ExoPlayerMixer(
         if (wasPaused && !enabled && activeTimerRemainingMs > 0L) {
             timerDeadlineElapsedMs = SystemClock.elapsedRealtime() + activeTimerRemainingMs
         }
+        syncForegroundService(forceWakeLockRefresh = !enabled && activeTimerRemainingMs > 0L)
     }
 
     override fun cancelSleepTimer() {
@@ -797,14 +829,22 @@ class ExoPlayerMixer(
         }
         parts.addAll(active.map { it.sound.displayName })
         val isActivelyPlaying = parts.isNotEmpty() && !pausedForTransientFocus && !pausedByUser
-        val needsWakeLock = (externalSynthActive && isActivelyPlaying) || _remainingTimerSeconds.value > 0L
+        val remainingSec = _remainingTimerSeconds.value
+        val needsWakeLock = shouldHoldPlaybackWakeLock(
+            externalSynthActive = externalSynthActive,
+            isActivelyPlaying = isActivelyPlaying,
+            remainingTimerSeconds = remainingSec,
+            pauseTimerWhenAudioPaused = pauseTimerWhenAudioPaused
+        )
+        val keepAliveWhenPaused = pausedForTransientFocus || (remainingSec > 0L && !pauseTimerWhenAudioPaused)
         PlaybackService.updateNotification(
             context = context,
             activeCount = parts.size,
             summary = parts.joinToString(" • "),
             holdWakeLock = needsWakeLock,
             isPlaying = isActivelyPlaying,
-            forceWakeLockRefresh = forceWakeLockRefresh
+            forceWakeLockRefresh = forceWakeLockRefresh,
+            keepAliveWhenPaused = keepAliveWhenPaused
         )
     }
 

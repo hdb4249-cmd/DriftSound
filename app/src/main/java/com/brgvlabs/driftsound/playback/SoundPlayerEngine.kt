@@ -25,6 +25,9 @@ interface SoundPlayerEngine {
     fun stopSound(soundId: String)
     fun pauseAll() {}
     fun resumeAll() {}
+    fun clearTracksForMixSwitch() {
+        stopAll()
+    }
     fun stopAll()
     fun startSleepTimer(minutes: Int)
     fun extendSleepTimer(additionalMinutes: Int) {}
