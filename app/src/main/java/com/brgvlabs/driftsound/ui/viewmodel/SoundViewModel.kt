@@ -676,8 +676,9 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         }
         _isDiscoveringOnline.value = false
         _statusBannerMessage.value = when {
-            result.sounds.isNotEmpty() -> getApplication<Application>().getString(
-                R.string.status_sleep_safe_results,
+            result.sounds.isNotEmpty() -> getApplication<Application>().resources.getQuantityString(
+                R.plurals.status_sleep_safe_results,
+                result.sounds.size,
                 result.sounds.size
             )
             result.hadNetworkFailure -> getApplication<Application>().getString(
@@ -1065,7 +1066,12 @@ class SoundViewModel(application: Application) : AndroidViewModel(application) {
         val message = if (loadedCount == 0) {
             getApplication<Application>().getString(R.string.snackbar_mix_load_failed)
         } else {
-            getApplication<Application>().getString(R.string.snackbar_mix_partial_load, loadedCount, failedCount)
+            getApplication<Application>().resources.getQuantityString(
+                R.plurals.snackbar_mix_partial_load,
+                loadedCount,
+                loadedCount,
+                failedCount
+            )
         }
         _snackbarEvents.tryEmit(message)
     }

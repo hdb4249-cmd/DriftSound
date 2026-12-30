@@ -1,0 +1,58 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="192dp"
+    android:height="192dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+
+    <!-- Subtle ambient violet halo echoing frame 0 of BrgvLabsSplashContent -->
+    <path android:pathData="M144,144 m-66,0 a66,66 0 1,0 132,0 a66,66 0 1,0 -132,0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="144"
+                android:centerY="144"
+                android:gradientRadius="66"
+                android:type="radial">
+                <item
+                    android:color="#30883EFF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#00883EFF"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Faint outer equilateral triangle wireframe inside the 160dp Android 12+ safe circle -->
+    <path
+        android:pathData="M144,88.67 L192,171.67 L96,171.67 Z"
+        android:strokeAlpha="0.22"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.5">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="192"
+                android:endY="171.67"
+                android:startX="96"
+                android:startY="88.67"
+                android:type="linear">
+                <item
+                    android:color="#9E6CFF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#C365FF"
+                    android:offset="0.55" />
+                <item
+                    android:color="#EF5EFF"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Matching BRGV center dot -->
+    <path
+        android:fillAlpha="0.85"
+        android:fillColor="#CFD3DA"
+        android:pathData="M144,144 m-7.5,0 a7.5,7.5 0 1,0 15,0 a7.5,7.5 0 1,0 -15,0" />
+</vector>

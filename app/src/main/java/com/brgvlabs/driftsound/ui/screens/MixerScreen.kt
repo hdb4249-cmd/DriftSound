@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -609,7 +610,11 @@ fun CustomMixItemCard(
                     text = if (resolvedNames.isNotEmpty()) {
                         resolvedNames.joinToString(" • ")
                     } else {
-                        stringResource(R.string.mixer_combined_sounds, decodedIds.size)
+                        pluralStringResource(
+                            R.plurals.mixer_combined_sounds,
+                            decodedIds.size,
+                            decodedIds.size
+                        )
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -618,7 +623,11 @@ fun CustomMixItemCard(
                 )
                 if (missingCount > 0 && soundNamesById.isNotEmpty()) {
                     Text(
-                        text = stringResource(R.string.mixer_missing_sounds_hint, missingCount),
+                        text = pluralStringResource(
+                            R.plurals.mixer_missing_sounds_hint,
+                            missingCount,
+                            missingCount
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.tertiary
                     )

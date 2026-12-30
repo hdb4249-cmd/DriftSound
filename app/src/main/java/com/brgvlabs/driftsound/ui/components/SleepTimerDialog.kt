@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -146,9 +147,9 @@ fun SleepTimerDialog(
                             rowMinutes.forEach { min ->
                                 val isLocked = StudioPassPolicy.isSleepTimerLocked(min, isStudioPassActive)
                                 val label = if (min >= 120 && min % 60 == 0) {
-                                    stringResource(R.string.sleep_timer_preset_hours, min / 60)
+                                    pluralStringResource(R.plurals.sleep_timer_preset_hours, min / 60, min / 60)
                                 } else {
-                                    stringResource(R.string.sleep_timer_preset_minutes, min)
+                                    pluralStringResource(R.plurals.sleep_timer_preset_minutes, min, min)
                                 }
                                 OutlinedButton(
                                     onClick = {

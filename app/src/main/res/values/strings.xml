@@ -40,10 +40,6 @@
     <string name="label_glow">Glow</string>
     <string name="label_bright">Bright</string>
     <string name="label_breathing_478">4-7-8 Breath</string>
-    <string name="cd_night_display">Night Display</string>
-    <string name="cd_night_brightness">Night brightness</string>
-    <string name="cd_warm_eyecare_tint">Warm eye-care tint</string>
-    <string name="cd_weekly_sleep_stats">Weekly Sleep Statistics</string>
 
     <!-- Active Mixer Bar -->
     <string name="mixer_bar_active_title">Active Mixer (%1$d/4)</string>
@@ -55,7 +51,6 @@
     <string name="mixer_bar_timer_remaining_fading">Sleep Timer: %1$s remaining (Fade-out active)</string>
     <string name="mixer_bar_remove_sound">Remove Sound</string>
     <string name="action_save_sound_mix">Save Sound Mix</string>
-    <string name="cd_save_preset">Save Preset</string>
     <string name="dialog_save_preset_title">Save Sound Preset</string>
     <string name="dialog_save_preset_label">Preset Name (e.g., Heavy Rain &amp; Fire)</string>
 
@@ -63,14 +58,15 @@
     <string name="sleep_timer_description">Audio fades gently over the last %1$s, then stops playback and exits OLED Bedside Sleep Mode.</string>
     <string name="sleep_timer_start_oled">Start OLED Sleep Mode</string>
     <string name="sleep_timer_auto_end_hint">Auto-ends when timer finishes</string>
-    <string name="sleep_timer_preset_minutes">%1$d Mins</string>
+    <plurals name="sleep_timer_preset_minutes">
+        <item quantity="one">%1$d Min</item>
+        <item quantity="other">%1$d Mins</item>
+    </plurals>
     <string name="sleep_timer_cancel">Cancel Timer</string>
 
     <!-- Sound Card -->
     <string name="cd_remove_favorite">Remove from favorites</string>
     <string name="cd_add_favorite">Add to favorites</string>
-    <string name="cd_pause_sound">Pause %1$s</string>
-    <string name="cd_play_sound">Play %1$s</string>
     <string name="badge_full_track">Full Track</string>
     <string name="badge_field_audio">Field Audio</string>
     <string name="badge_live_247">24/7 Live</string>
@@ -86,26 +82,18 @@
     <string name="home_preset_deep_drift">Deep Drift</string>
     <string name="home_preset_night_storm">Night Storm</string>
     <string name="home_preset_sleeper_train">Sleeper Train</string>
-    <string name="cd_hero_background">Night ambient background</string>
-    <string name="cd_night_display_brightness">Night Display &amp; Brightness</string>
     <string name="home_display_pill">Display</string>
-    <string name="cd_open_visuals">Open Visuals</string>
     <string name="home_subtitle_idle">Tap any card to rest • No login</string>
     <plurals name="home_subtitle_playing">
         <item quantity="one">%1$d soothing sound playing</item>
         <item quantity="other">%1$d soothing sounds playing</item>
     </plurals>
     <string name="home_search_placeholder">Search piano, guitar, rain, natural…</string>
-    <string name="cd_search">Search</string>
     <string name="cd_clear_search">Clear search</string>
-    <string name="cd_search_online_tracks">Search online sleep tracks</string>
     <string name="home_online_button">Online</string>
     <string name="cd_filter_by_tags">Filter by tags</string>
     <string name="home_clear_tags">Clear tags</string>
-    <string name="cd_clear_selected_tags">Clear selected tags</string>
-    <string name="cd_sleep_safe_filter">Sleep-Safe Filter active</string>
     <string name="home_sleep_safe_banner">Sleep-Safe Filter: Soothing long tracks &amp; 24/7 streams only</string>
-    <string name="cd_no_sounds_found">No sounds found</string>
     <string name="home_empty_favorites_title">No Favorite Sounds Yet</string>
     <string name="home_empty_local_title">No Matching Local Sounds</string>
     <string name="home_empty_favorites_body">Tap the heart icon on any sound card to save it here.</string>
@@ -120,9 +108,6 @@
     <string name="synth_profile_tinnitus_mask">Tinnitus Mask</string>
     <string name="synth_profile_soft_fan">Soft Box Fan</string>
     <string name="synth_profile_full_spectrum">Full Spectrum</string>
-    <string name="cd_pause_synth">Pause Synth</string>
-    <string name="cd_play_synth">Play Synth</string>
-    <string name="cd_frequency_response">Frequency Response</string>
     <string name="synth_filter_curve_title">Filter Frequency Curve (20 Hz – 16 kHz)</string>
     <string name="synth_noise_color_title">Noise Color Spectrum</string>
     <string name="synth_hpf_title">High-Pass Filter (Low Cut)</string>
@@ -130,13 +115,11 @@
     <string name="synth_lpf_title">Low-Pass Filter (High Cut)</string>
     <string name="synth_lpf_subtitle">Softens sharp treble hiss above cutoff</string>
     <string name="cd_synth_volume">Synth Volume</string>
-    <string name="cd_save_sleep_frequency">Save Sleep Frequency</string>
     <string name="synth_save_preset_button">Save Frequency Preset</string>
     <string name="synth_profiles_title">Tuned Sleep Frequency Profiles</string>
     <string name="synth_saved_presets_title">Your Saved Sleep Frequencies</string>
     <string name="synth_dialog_title">Save Custom Sleep Frequency</string>
     <string name="synth_dialog_label">Name (e.g., Warm Bedtime Rumble)</string>
-    <string name="cd_play_preset">Play preset</string>
 
     <!-- Mixer Screen -->
     <string name="mixer_title">Sound Mixer Studio</string>
@@ -145,15 +128,16 @@
     <string name="mixer_stats_card_subtitle">Charts &amp; sound usage history</string>
     <string name="mixer_playing_count">Currently Playing (%1$d)</string>
     <string name="mixer_playing_of_max">Currently Playing (%1$d/4)</string>
-    <string name="cd_no_active_mix">No Active Mix</string>
     <string name="mixer_empty_active">No active sounds playing.</string>
     <string name="mixer_empty_active_hint">Tap sounds on Explore or Synth to blend them.</string>
     <string name="cd_stop_noise_synth">Stop Noise Synth</string>
     <string name="cd_remove_named_sound">Remove %1$s</string>
     <string name="mixer_saved_presets_title">Saved Mix Presets</string>
     <string name="mixer_empty_presets">No saved presets yet. Blend sounds above and tap \'Save Sound Mix\' to keep your favorite combinations.</string>
-    <string name="mixer_combined_sounds">%1$d combined sounds</string>
-    <string name="cd_play_mix">Play Mix</string>
+    <plurals name="mixer_combined_sounds">
+        <item quantity="one">%1$d combined sound</item>
+        <item quantity="other">%1$d combined sounds</item>
+    </plurals>
 
     <!-- Settings Screen -->
     <string name="settings_title">Settings &amp; Night Display</string>
@@ -170,17 +154,14 @@
     <string name="settings_stats_card_title">Sleep Statistics &amp; History</string>
     <string name="settings_stats_card_subtitle">View weekly relaxation charts, category mix, and recent listening sessions.</string>
     <string name="settings_open_stats_button">Open Weekly Sleep Stats</string>
-    <string name="cd_free_for_everyone">Free for everyone</string>
     <string name="settings_free_title">Free Core Sleep Audio &amp; No Sign-In</string>
     <string name="settings_free_subtitle">All core soundscapes, mixing, DSP synth shaping, and 15–60 min timers are free forever with zero accounts required. Optional 24-hour Studio Pass removes banners and unlocks overnight extras.</string>
-    <string name="cd_cache">Cache</string>
     <string name="settings_storage_title">Offline Sound Storage</string>
     <string name="settings_storage_subtitle">Clear cached global audio downloads and synthesized WAV files to free device storage.</string>
     <string name="settings_clear_cache_button">Clear Audio Cache</string>
     <string name="settings_clearing_cache">Clearing Cache…</string>
     <string name="settings_cache_cleared">Audio cache cleared successfully!</string>
     <string name="settings_cache_clear_failed">Could not clear audio cache. Please try again.</string>
-    <string name="cd_license">License</string>
     <string name="settings_sources_title">Sound &amp; Visual Sources</string>
     <string name="settings_sources_intro">DriftSound combines procedural synthesis with globally accessible open media:</string>
     <string name="settings_credit_dsp_title">On-Device Procedural DSP Engine</string>
@@ -191,7 +172,6 @@
     <string name="settings_credit_visual_subtitle">Pure black sleep backgrounds with slow breathing gradients and subtle atmospheric night-sky visuals.</string>
     <string name="settings_track_credits_title">Active &amp; Saved Track Credits</string>
     <string name="settings_track_credits_empty">Individual creator and license credits for online tracks you play or favorite will appear here automatically.</string>
-    <string name="cd_about">About</string>
     <string name="settings_about_title">About DriftSound v%1$s</string>
     <string name="settings_about_subtitle">Designed for deep sleep, relaxation, and focus — completely free for all.</string>
 
@@ -199,7 +179,6 @@
     <string name="stats_title">Sleep Statistics</string>
     <string name="stats_subtitle">7-day relaxation habits &amp; history</string>
     <string name="cd_clear_usage_history">Clear usage history</string>
-    <string name="cd_active_audio_session">Active audio session</string>
     <plurals name="stats_tracking_active">
         <item quantity="one">Tracking %1$d active sound — logged when paused or timer completes.</item>
         <item quantity="other">Tracking %1$d active sounds — logged when paused or timer completes.</item>
@@ -208,10 +187,8 @@
     <string name="stats_kpi_sessions">Sessions</string>
     <string name="stats_kpi_favorite">Favorite</string>
     <string name="stats_value_none">None</string>
-    <string name="cd_sound_usage_history">Sound usage history</string>
     <string name="stats_history_title">Sound Usage History</string>
     <string name="stats_history_logged_count">%1$d logged</string>
-    <string name="cd_no_sessions_yet">No sessions yet</string>
     <string name="stats_empty_title">No Completed Sessions Yet</string>
     <string name="stats_empty_body">Play any sleep soundscape or DSP noise for a few seconds and stop it—or let a sleep timer finish—to visualize your habits here.</string>
     <string name="stats_clear_dialog_title">Clear Sleep History?</string>
@@ -228,25 +205,15 @@
     <string name="stats_trend_subtitle">7-day smooth nightly rest curve</string>
     <string name="stats_category_mix_title">Sound Category Mix</string>
     <string name="stats_category_value">%1$s • %2$d%%</string>
-    <string name="cd_completed_with_timer">Completed with sleep timer</string>
 
     <!-- Visuals Screen & Sleep Mode -->
     <string name="visuals_title">Bedside Visuals</string>
     <string name="visuals_mode_dark">Dark</string>
     <string name="visuals_mode_photo">Photo</string>
-    <string name="cd_breathing_pacer">4-7-8 Breathing Pacer</string>
-    <string name="cd_next_scenic_photo">Next scenic photo</string>
     <string name="visuals_next_photo">Next Photo</string>
     <string name="cd_cancel_sleep_timer">Cancel sleep timer</string>
-    <string name="cd_start_sleep_mode">Start Bedside Sleep Mode</string>
     <string name="visuals_start_sleep_mode">Start Bedside Sleep</string>
-    <string name="cd_configure_sleep_timer">Configure Sleep Timer</string>
-    <string name="cd_tune_effects">Tune effects and eye-care</string>
     <string name="visuals_tune_summary">Glow %1$d%% • Dim %2$d%%</string>
-    <string name="cd_stop_all_sounds">Stop all sounds</string>
-    <string name="cd_visual_glow_intensity">Visual glow intensity</string>
-    <string name="cd_background_mode">%1$s background</string>
-    <string name="cd_oled_sleep_mode">OLED Bedside Sleep Mode</string>
     <string name="cd_exit_sleep_mode">Exit Sleep Mode</string>
     <string name="sleep_mode_hint">Tap screen to hide controls • Tap Wake to exit</string>
     <string name="sleep_mode_tap_to_show">Tap to show controls</string>
@@ -255,9 +222,7 @@
     <string name="sleep_mode_scene_and_glow">Scene &amp; Glow</string>
     <string name="sleep_mode_scene_title">Visual Scene &amp; Breathing</string>
     <string name="sleep_mode_ambient_glow">Ambient Glow</string>
-    <string name="cd_scene_glow_settings">Scene and Glow settings</string>
     <string name="cd_stop_audio">Stop Audio</string>
-    <string name="cd_wake_screen">Wake screen</string>
     <string name="sleep_mode_wake">Wake</string>
     <string name="night_dialog_title">Night Display &amp; Dimmer</string>
     <string name="night_dialog_enter_sleep_mode">Enter Bedside Sleep Mode</string>
@@ -266,7 +231,10 @@
     <string name="status_audio_refreshed">Refreshed audio for %1$s</string>
     <string name="status_could_not_play">Could not play %1$s — tap again to retry</string>
     <string name="status_stream_unavailable">Stream unavailable for \"%1$s\" — try another track</string>
-    <string name="status_sleep_safe_results">Sleep-Safe Filter: %1$d soothing long-form &amp; 24/7 sleep tracks</string>
+    <plurals name="status_sleep_safe_results">
+        <item quantity="one">Sleep-Safe Filter: %1$d soothing long-form &amp; 24/7 sleep track</item>
+        <item quantity="other">Sleep-Safe Filter: %1$d soothing long-form &amp; 24/7 sleep tracks</item>
+    </plurals>
     <string name="status_offline_fallback">Showing soothing offline soundscapes (connect online for more sleep tracks)</string>
     <string name="status_cache_reset_error">Cache reset encountered an error</string>
 
@@ -326,13 +294,14 @@
     <string name="studio_pass_settings_card_active">Active for %1$s • Banners hidden &amp; all extras unlocked.</string>
     <string name="studio_pass_settings_cta_locked">Watch Ad to Unlock 24h</string>
     <string name="studio_pass_settings_cta_active">View Pass Details</string>
-    <string name="sleep_timer_preset_hours">%1$d Hours</string>
+    <plurals name="sleep_timer_preset_hours">
+        <item quantity="one">%1$d Hour</item>
+        <item quantity="other">%1$d Hours</item>
+    </plurals>
     <string name="cd_studio_pass_locked">Requires 24-Hour Studio Pass</string>
     <string name="settings_privacy_title">Privacy &amp; Ad Preferences</string>
     <string name="settings_privacy_options_title">Privacy Options</string>
-    <string name="settings_privacy_options_subtitle">Manage consent preferences for ads</string>
     <string name="settings_privacy_policy_title">Privacy Policy</string>
-    <string name="settings_privacy_policy_subtitle">View DriftSound data and ad disclosures</string>
     <string name="settings_privacy_policy_missing">Privacy Policy URL is not configured in this build yet.</string>
     <string name="settings_privacy_error">Could not open privacy options right now. Please try again later.</string>
 
@@ -352,16 +321,25 @@
     <string name="dialog_clear_cache_title">Clear Audio Cache?</string>
     <string name="dialog_clear_cache_body">This deletes cached audio files and synthesized loops to free storage. Saved mix entries remain, but downloads will be re-fetched when played.</string>
     <string name="dialog_clear_cache_body_playing">This will stop your currently playing audio and delete cached files and synthesized loops to free storage. Saved mix entries remain.</string>
-    <string name="mixer_missing_sounds_hint">%1$d saved sound(s) unavailable locally</string>
+    <plurals name="mixer_missing_sounds_hint">
+        <item quantity="one">%1$d saved sound unavailable locally</item>
+        <item quantity="other">%1$d saved sounds unavailable locally</item>
+    </plurals>
     <string name="status_search_no_matches">No matching sleep-safe tracks found — try another keyword or tag</string>
-    <string name="home_remote_results_chip">Showing %1$d online results</string>
+    <plurals name="home_remote_results_chip">
+        <item quantity="one">Showing %1$d online result</item>
+        <item quantity="other">Showing %1$d online results</item>
+    </plurals>
     <string name="action_clear_results">Clear</string>
     <string name="snackbar_mix_saved">Saved mix \"%1$s\"</string>
     <string name="snackbar_mix_save_failed">Could not save mix. Please try again.</string>
     <string name="snackbar_preset_saved">Saved preset \"%1$s\"</string>
     <string name="snackbar_preset_save_failed">Could not save preset. Please try again.</string>
     <string name="snackbar_mix_load_failed">Could not load this mix — check your connection or try another preset.</string>
-    <string name="snackbar_mix_partial_load">Loaded %1$d sound(s); %2$d unavailable.</string>
+    <plurals name="snackbar_mix_partial_load">
+        <item quantity="one">Loaded %1$d sound; %2$d unavailable.</item>
+        <item quantity="other">Loaded %1$d sounds; %2$d unavailable.</item>
+    </plurals>
 
     <!-- DSP Synth LFO, Timer Ergonomics, Visual Scenes & Home/Card Polish -->
     <string name="synth_wave_lfo_title">Gentle Wave LFO</string>
@@ -380,7 +358,6 @@
     <string name="cd_offline_ready">Ready offline</string>
     <string name="home_tags_toggle">Tags</string>
     <string name="home_tags_active_count">Tags (%1$d)</string>
-    <string name="mini_player_open_mixer">Open Mixer</string>
     <plurals name="mini_player_playing_count">
         <item quantity="one">%1$d active</item>
         <item quantity="other">%1$d active</item>

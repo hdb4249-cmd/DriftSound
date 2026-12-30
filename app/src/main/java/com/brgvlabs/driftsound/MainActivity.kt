@@ -151,8 +151,11 @@ class MainActivity : ComponentActivity() {
             val appearance by soundViewModel.appearanceSettings.collectAsStateWithLifecycle()
             val showSplash by soundViewModel.showSplash.collectAsStateWithLifecycle()
 
-            LaunchedEffect(Unit) {
-                consentAndAdsManager.gatherConsentAndInitAds(this@MainActivity)
+            LaunchedEffect(showSplash) {
+                consentAndAdsManager.gatherConsentAndInitAds(
+                    activity = this@MainActivity,
+                    allowShowingForm = !showSplash
+                )
             }
 
             DriftSoundTheme(

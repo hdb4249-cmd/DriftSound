@@ -39,6 +39,9 @@ class ConsentAndAdsManager private constructor(context: Context) {
     private val isMobileAdsInitialized = AtomicBoolean(false)
     private val isConsentUpdateInFlight = AtomicBoolean(false)
     private val hasCompletedConsentCheck = AtomicBoolean(false)
+    private val pendingConsentFormShow = AtomicBoolean(false)
+    @Volatile
+    private var allowShowingConsentForm = true
     private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _canRequestAds = MutableStateFlow(false)
@@ -47,7 +50,7 @@ class ConsentAndAdsManager private constructor(context: Context) {
     private val _isPrivacyOptionsRequired = MutableStateFlow(false)
     val isPrivacyOptionsRequired: StateFlow<Boolean> = _isPrivacyOptionsRequired.asStateFlow()
 
-    fun gatherConsentAndInitAds(activity: Activity) {
+    fun gatherConsentAndInitAds(activity: Activity, allowShowingForm: Boolean = true) {
         if (BuildConfig.ADMOB_APP_ID.isBlank() || activity.isFinishing || activity.isDestroyed) {
             if (BuildConfig.ADMOB_APP_ID.isBlank()) {
                 _canRequestAds.value = false
@@ -56,6 +59,7 @@ class ConsentAndAdsManager private constructor(context: Context) {
             return
         }
 
+        allowShowingConsentForm = allowShowingForm
         val info = consentInformation ?: return
 
         // Always sync cached consent state so returning activities reflect current status immediately.
@@ -66,6 +70,12 @@ class ConsentAndAdsManager private constructor(context: Context) {
             }
         } catch (e: Exception) {
             Log.w(TAG, "Could not read cached consent state", e)
+        }
+
+        // If a consent update finished during splash while modal display was deferred, show it now.
+        if (allowShowingForm && pendingConsentFormShow.compareAndSet(true, false)) {
+            showConsentFormIfRequired(activity, info)
+            return
         }
 
         if (hasCompletedConsentCheck.get() || !isConsentUpdateInFlight.compareAndSet(false, true)) {
@@ -85,24 +95,22 @@ class ConsentAndAdsManager private constructor(context: Context) {
                             isConsentUpdateInFlight.set(false)
                             return@runOnMain
                         }
-                        try {
-                            UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { formError ->
-                                runOnMain {
-                                    isConsentUpdateInFlight.set(false)
-                                    hasCompletedConsentCheck.set(formError == null)
-                                    if (formError != null) {
-                                        Log.w(TAG, "Consent form notice: ${formError.message}")
-                                    }
-                                    updatePrivacyOptionsRequirement()
-                                    if (info.canRequestAds()) {
-                                        initializeMobileAdsIfNeeded()
-                                    }
-                                }
+                        if (!allowShowingConsentForm) {
+                            if (info.canRequestAds()) {
+                                initializeMobileAdsIfNeeded()
                             }
-                        } catch (e: Exception) {
-                            isConsentUpdateInFlight.set(false)
-                            Log.w(TAG, "Could not show consent form", e)
+                            if (info.consentStatus == ConsentInformation.ConsentStatus.REQUIRED ||
+                                info.isConsentFormAvailable
+                            ) {
+                                pendingConsentFormShow.set(true)
+                                isConsentUpdateInFlight.set(false)
+                            } else {
+                                isConsentUpdateInFlight.set(false)
+                                hasCompletedConsentCheck.set(true)
+                            }
+                            return@runOnMain
                         }
+                        showConsentFormIfRequired(activity, info)
                     }
                 },
                 { requestError ->
@@ -119,6 +127,31 @@ class ConsentAndAdsManager private constructor(context: Context) {
         } catch (e: Exception) {
             isConsentUpdateInFlight.set(false)
             Log.w(TAG, "Consent info update threw unexpectedly", e)
+        }
+    }
+
+    private fun showConsentFormIfRequired(activity: Activity, info: ConsentInformation) {
+        if (activity.isFinishing || activity.isDestroyed) {
+            isConsentUpdateInFlight.set(false)
+            return
+        }
+        try {
+            UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { formError ->
+                runOnMain {
+                    isConsentUpdateInFlight.set(false)
+                    hasCompletedConsentCheck.set(formError == null)
+                    if (formError != null) {
+                        Log.w(TAG, "Consent form notice: ${formError.message}")
+                    }
+                    updatePrivacyOptionsRequirement()
+                    if (info.canRequestAds()) {
+                        initializeMobileAdsIfNeeded()
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            isConsentUpdateInFlight.set(false)
+            Log.w(TAG, "Could not show consent form", e)
         }
     }
 

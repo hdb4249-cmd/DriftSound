@@ -701,7 +701,11 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = stringResource(R.string.home_remote_results_chip, remoteSearchResultCount),
+                                    text = pluralStringResource(
+                                        R.plurals.home_remote_results_chip,
+                                        remoteSearchResultCount,
+                                        remoteSearchResultCount
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f)
